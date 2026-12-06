@@ -62,6 +62,13 @@ public:
   // Server-provided cursor position
   void setCursorPos(const core::Point& pos);
 
+  // Scaling setting or framebuffer size changed
+  void updateScaling();
+
+  // Resize the window to fit the remote desktop (as far as the
+  // monitor allows)
+  void resizeToSession();
+
   // Change client LED state
   void setLEDState(unsigned int state);
 

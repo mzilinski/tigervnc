@@ -26,6 +26,7 @@
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
+#include <math.h>
 #include <time.h>
 #include <sys/time.h>
 
@@ -78,6 +79,19 @@ static int edge_scroll_size_y = 96;
 const time_t OVERLAY_REPEAT_TIMEOUT = 600;
 
 static core::LogWriter vlog("DesktopWindow");
+
+// Shrink (w, h) to fit inside (max_w, max_h), keeping the aspect ratio
+static void fitToArea(int& w, int& h, int max_w, int max_h)
+{
+  double s;
+
+  if ((w <= max_w) && (h <= max_h))
+    return;
+
+  s = std::min((double)max_w / w, (double)max_h / h);
+  w = std::max(1, (int)lround(w * s));
+  h = std::max(1, (int)lround(h * s));
+}
 
 // Global due to http://www.fltk.org/str.php?L2177 and the similar
 // issue for Fl::event_dispatch.
@@ -169,10 +183,15 @@ DesktopWindow::DesktopWindow(int w, int h, CConn* cc_)
   }
   if ((w > sw) || (h > sh)) {
     vlog.info(_("Reducing window size to fit on current monitor"));
-    if (w > sw)
-      w = sw;
-    if (h > sh)
-      h = sh;
+    if (scaleToWindow) {
+      // Keep the aspect ratio so the scaled desktop fills the window
+      fitToArea(w, h, sw, sh);
+    } else {
+      if (w > sw)
+        w = sw;
+      if (h > sh)
+        h = sh;
+    }
   }
 
 #ifdef __APPLE__
@@ -353,7 +372,7 @@ void DesktopWindow::resizeFramebuffer(int new_w, int new_h)
 {
   bool maximized;
 
-  if ((new_w == viewport->w()) && (new_h == viewport->h()))
+  if ((new_w == viewport->fbWidth()) && (new_h == viewport->fbHeight()))
     return;
 
   maximized = false;
@@ -374,13 +393,56 @@ void DesktopWindow::resizeFramebuffer(int new_w, int new_h)
   // like they are.
   if (!fullscreen_active() && !maximized && !pendingRemoteResize &&
       !Fl::has_timeout(handleResizeTimeout, this)) {
-    if ((w() == viewport->w()) && (h() == viewport->h()))
-      size(new_w, new_h);
+    if ((w() == viewport->fbWidth()) && (h() == viewport->fbHeight())) {
+      int ww, wh;
+
+      ww = new_w;
+      wh = new_h;
+
+      // Don't grow beyond the monitor when we can scale instead
+      if (scaleToWindow) {
+        int sx, sy, sw, sh;
+
+        Fl::screen_work_area(sx, sy, sw, sh, x(), y());
+        fitToArea(ww, wh, sw, sh);
+      }
+
+      size(ww, wh);
+    }
   }
 
-  viewport->size(new_w, new_h);
+  viewport->setFramebufferSize(new_w, new_h);
 
   repositionWidgets();
+}
+
+
+void DesktopWindow::updateScaling()
+{
+  repositionWidgets();
+  damage(FL_DAMAGE_ALL);
+}
+
+
+void DesktopWindow::resizeToSession()
+{
+  int ww, wh;
+
+  if (fullscreen_active())
+    return;
+
+  ww = viewport->fbWidth();
+  wh = viewport->fbHeight();
+
+  // Scaling takes care of anything that doesn't fit on the monitor
+  if (scaleToWindow) {
+    int sx, sy, sw, sh;
+
+    Fl::screen_work_area(sx, sy, sw, sh, x(), y());
+    fitToArea(ww, wh, sw, sh);
+  }
+
+  size(ww, wh);
 }
 
 
@@ -406,15 +468,19 @@ void DesktopWindow::setCursorPos(const core::Point& pos)
     // Do nothing if we do not have the mouse captured.
     return;
   }
+
+  // The remote desktop might be scaled
+  core::Point wpos = viewport->fbToWidget(pos);
+
 #if defined(WIN32)
-  SetCursorPos(pos.x + x_root() + viewport->x(),
-               pos.y + y_root() + viewport->y());
+  SetCursorPos(wpos.x + x_root() + viewport->x(),
+               wpos.y + y_root() + viewport->y());
 #elif defined(__APPLE__)
-  cocoa_set_cursor_pos(pos.x + x_root() + viewport->x(),
-                       pos.y + y_root() + viewport->y());
+  cocoa_set_cursor_pos(wpos.x + x_root() + viewport->x(),
+                       wpos.y + y_root() + viewport->y());
 #else // Assume this is Xlib
-  x11_warp_pointer(pos.x + x_root() + viewport->x(),
-                   pos.y + y_root() + viewport->y());
+  x11_warp_pointer(wpos.x + x_root() + viewport->x(),
+                   wpos.y + y_root() + viewport->y());
 #endif
 }
 
@@ -1476,6 +1542,27 @@ void DesktopWindow::remoteResize()
 void DesktopWindow::repositionWidgets()
 {
   int new_x, new_y;
+  int new_w, new_h;
+
+  // Viewport size
+
+  new_w = viewport->fbWidth();
+  new_h = viewport->fbHeight();
+
+  if (scaleToWindow && (new_w > 0) && (new_h > 0)) {
+    double s;
+
+    // Fit the whole remote desktop inside the window, keeping the
+    // aspect ratio (letterboxing the rest)
+    s = std::min((double)w() / new_w, (double)h() / new_h);
+    new_w = std::max(1, (int)lround(new_w * s));
+    new_h = std::max(1, (int)lround(new_h * s));
+  }
+
+  if ((new_w != viewport->w()) || (new_h != viewport->h())) {
+    viewport->size(new_w, new_h);
+    damage(FL_DAMAGE_ALL);
+  }
 
   // Viewport position
 
@@ -1575,6 +1662,8 @@ void DesktopWindow::handleOptions(void *data)
     self->fullscreen_on();
   else if (!fullScreen && self->fullscreen_active())
     self->fullscreen_off();
+
+  self->updateScaling();
 }
 
 void DesktopWindow::handleFullscreenTimeout(void *data)

@@ -21,6 +21,7 @@
 #endif
 
 #include <assert.h>
+#include <math.h>
 
 #include <stdexcept>
 
@@ -173,6 +174,62 @@ void Surface::draw(Surface* dst, int src_x, int src_y,
          src_x, src_y, width(), height(), dst_x, dst_y, dst_w, dst_h);
 
   CGContextRelease(bitmap);
+}
+
+void Surface::drawScaled(int src_x, int src_y, int src_w, int src_h,
+                         int dst_x, int dst_y, int dst_w, int dst_h,
+                         int clip_x, int clip_y, int clip_w, int clip_h)
+{
+  CGColorSpaceRef lut;
+  CGImageRef image, subimage;
+  int win_h;
+  CGFloat f;
+
+  if ((src_w <= 0) || (src_h <= 0) || (dst_w <= 0) || (dst_h <= 0))
+    return;
+
+  CGContextSaveGState(fl_gc);
+
+  // The window coordinates are in points, but once we reset the
+  // transformation below we draw in device pixels (2x on Retina)
+  f = fabs(CGContextGetCTM(fl_gc).a);
+  if (f <= 0.0)
+    f = 1.0;
+
+  // Reset the transformation matrix back to the default identity
+  // matrix as otherwise we get a massive performance hit
+  CGContextConcatCTM(fl_gc, CGAffineTransformInvert(CGContextGetCTM(fl_gc)));
+
+  // macOS Coordinates are from bottom left, not top left
+  win_h = Fl_Window::current()->h();
+
+  CGContextClipToRect(fl_gc, CGRectMake(clip_x * f,
+                                        (win_h - (clip_y + clip_h)) * f,
+                                        clip_w * f, clip_h * f));
+
+  lut = CGBitmapContextGetColorSpace(fl_gc);
+  assert(lut);
+
+  image = create_image(lut, data, width(), height(), true);
+  subimage = CGImageCreateWithImageInRect(image,
+                                          CGRectMake(src_x, src_y,
+                                                     src_w, src_h));
+  CGImageRelease(image);
+  if (!subimage) {
+    CGContextRestoreGState(fl_gc);
+    throw std::runtime_error("CGImageCreateImageWithImageInRect");
+  }
+
+  CGContextSetBlendMode(fl_gc, kCGBlendModeCopy);
+  CGContextSetInterpolationQuality(fl_gc, kCGInterpolationHigh);
+
+  CGContextDrawImage(fl_gc, CGRectMake(dst_x * f,
+                                       (win_h - (dst_y + dst_h)) * f,
+                                       dst_w * f, dst_h * f), subimage);
+
+  CGImageRelease(subimage);
+
+  CGContextRestoreGState(fl_gc);
 }
 
 void Surface::blend(int src_x, int src_y, int dst_x, int dst_y,

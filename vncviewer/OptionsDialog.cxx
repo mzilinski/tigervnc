@@ -356,6 +356,7 @@ void OptionsDialog::loadOptions(void)
   }
 
   monitorArrangement->value(fullScreenSelectedMonitors.getMonitors());
+  scaleCheckbox->value(scaleToWindow);
 
   handleFullScreenMode(selectedMonitorsButton, this);
 
@@ -516,6 +517,7 @@ void OptionsDialog::storeOptions(void)
   }
 
   fullScreenSelectedMonitors.setMonitors(monitorArrangement->value());
+  scaleToWindow.setParam(scaleCheckbox->value());
 
   /* Misc. */
   shared.setParam(sharedCheckbox->value());
@@ -1235,6 +1237,11 @@ void OptionsDialog::createDisplayPage(int tx, int ty, int tw, int th)
   tx = orig_tx;
   ty += INNER_MARGIN;
   width = tw - OUTER_MARGIN * 2;
+
+  scaleCheckbox = new Fl_Check_Button(
+    LBLRIGHT(tx, ty, CHECK_MIN_WIDTH, CHECK_HEIGHT,
+             _("Scale remote desktop to fit the window")));
+  ty += CHECK_HEIGHT + TIGHT_MARGIN;
 
   group->end();
 }

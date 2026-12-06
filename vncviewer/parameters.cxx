@@ -193,6 +193,12 @@ core::BoolParameter
                true);
 
 core::BoolParameter
+  scaleToWindow("ScaleToWindow",
+                _("Scale the remote desktop to fit the local client "
+                  "window, rather than showing scroll bars"),
+                false);
+
+core::BoolParameter
   viewOnly("ViewOnly",
            _("Don't send any mouse or keyboard events to the server"),
            false);
@@ -291,6 +297,7 @@ static core::Parameter* parameterArray[] = {
   &fullScreen,
   &fullScreenMode,
   &fullScreenSelectedMonitors,
+  &scaleToWindow,
   /* Input */
   &viewOnly,
   &emulateMiddleButton,

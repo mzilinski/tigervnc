@@ -54,6 +54,16 @@ public:
 
   void draw(Surface* dst);
 
+  // Size of the remote framebuffer (which differs from the widget
+  // size when the remote desktop is scaled)
+  int fbWidth() const;
+  int fbHeight() const;
+  void setFramebufferSize(int w, int h);
+
+  // Convert between framebuffer and widget local coordinates
+  core::Point fbToWidget(const core::Point& p) const;
+  core::Point widgetToFb(const core::Point& p) const;
+
   // Clipboard events
   void handleClipboardRequest();
   void handleClipboardAnnounce(bool available);
@@ -97,6 +107,12 @@ private:
 
   void pushLEDState();
 
+  core::Point eventPos() const;
+  void updateScale();
+  void scaledRects(int X, int Y, int W, int H,
+                   int& sx, int& sy, int& sw, int& sh,
+                   int& dx, int& dy, int& dw, int& dh);
+
   void initContextMenu();
   void popupContextMenu();
 
@@ -106,6 +122,9 @@ private:
   CConn* cc;
 
   PlatformPixelBuffer* frameBuffer;
+
+  // Widget size divided by framebuffer size
+  double scaleFactor;
 
   core::Point lastPointerPos;
   uint16_t lastButtonMask;

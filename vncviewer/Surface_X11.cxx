@@ -21,7 +21,9 @@
 #endif
 
 #include <assert.h>
+#include <math.h>
 #include <stdlib.h>
+#include <string.h>
 
 #include <stdexcept>
 
@@ -59,6 +61,52 @@ void Surface::draw(Surface* dst, int src_x, int src_y,
 {
   XRenderComposite(fl_display, PictOpSrc, picture, None, dst->picture,
                    src_x, src_y, 0, 0, dst_x, dst_y, dst_w, dst_h);
+}
+
+void Surface::drawScaled(Surface* dst,
+                         int src_x, int src_y, int src_w, int src_h,
+                         int dst_x, int dst_y, int dst_w, int dst_h,
+                         int clip_x, int clip_y, int clip_w, int clip_h)
+{
+  XTransform transform;
+  XRectangle clip;
+  XRenderPictureAttributes attr;
+  double fx, fy;
+
+  if ((src_w <= 0) || (src_h <= 0) || (dst_w <= 0) || (dst_h <= 0))
+    return;
+
+  // The transform maps destination coordinates to source coordinates
+  fx = (double)src_w / dst_w;
+  fy = (double)src_h / dst_h;
+
+  memset(&transform, 0, sizeof(transform));
+  transform.matrix[0][0] = XDoubleToFixed(fx);
+  transform.matrix[1][1] = XDoubleToFixed(fy);
+  transform.matrix[2][2] = XDoubleToFixed(1.0);
+
+  XRenderSetPictureTransform(fl_display, picture, &transform);
+  // "good" gives proper area averaging when shrinking in pixman
+  XRenderSetPictureFilter(fl_display, picture, FilterGood, nullptr, 0);
+
+  clip.x = clip_x;
+  clip.y = clip_y;
+  clip.width = clip_w;
+  clip.height = clip_h;
+  XRenderSetPictureClipRectangles(fl_display, dst->picture, 0, 0, &clip, 1);
+
+  XRenderComposite(fl_display, PictOpSrc, picture, None, dst->picture,
+                   (int)lround(src_x / fx), (int)lround(src_y / fy),
+                   0, 0, dst_x, dst_y, dst_w, dst_h);
+
+  // Restore the defaults for the other users of these pictures
+  attr.clip_mask = None;
+  XRenderChangePicture(fl_display, dst->picture, CPClipMask, &attr);
+
+  transform.matrix[0][0] = XDoubleToFixed(1.0);
+  transform.matrix[1][1] = XDoubleToFixed(1.0);
+  XRenderSetPictureTransform(fl_display, picture, &transform);
+  XRenderSetPictureFilter(fl_display, picture, FilterNearest, nullptr, 0);
 }
 
 static Picture alpha_mask(int a)
