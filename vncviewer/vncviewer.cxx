@@ -93,6 +93,7 @@ static bool inMainloop = false;
 static bool exitMainloop = false;
 static char *exitError = nullptr;
 static bool fatalError = false;
+static bool backToServerDialog = false;
 
 static const char *about_text()
 {
@@ -162,6 +163,12 @@ void abort_connection_with_unexpected_error(const std::exception &e) {
 
 void disconnect()
 {
+  exitMainloop = true;
+}
+
+void disconnect_to_dialog()
+{
+  backToServerDialog = true;
   exitMainloop = true;
 }
 
@@ -840,6 +847,47 @@ int main(int argc, char** argv)
   inMainloop = true;
   mainloop(vncServerName, sock);
   inMainloop = false;
+
+  // Disconnecting from within the session returns to the connection
+  // dialog (not for incoming or tunnelled connections)
+#ifndef WIN32
+  if (strlen(via) > 0)
+    backToServerDialog = false;
+#endif
+  while (backToServerDialog && (sock == nullptr)) {
+    char lastServerName[VNCSERVERNAMELEN];
+
+    backToServerDialog = false;
+
+    // A fatal error means we're not in a state to continue
+    if (fatalError)
+      break;
+    free(exitError);
+    exitError = nullptr;
+
+    // Credentials must never be sent on to another server
+    UserDialog::resetPassword();
+
+    // Settings changed during the session (e.g. full screen) or loaded
+    // from a configuration file are not the defaults for the next one
+    try {
+      loadViewerParameters(nullptr);
+    } catch (std::exception& e) {
+      vlog.error("%s", e.what());
+    }
+
+    strncpy(lastServerName, vncServerName, VNCSERVERNAMELEN - 1);
+    lastServerName[VNCSERVERNAMELEN - 1] = '\0';
+    vncServerName[0] = '\0';
+
+    ServerDialog::run(lastServerName, vncServerName);
+    if (vncServerName[0] == '\0')
+      break;
+
+    inMainloop = true;
+    mainloop(vncServerName, nullptr);
+    inMainloop = false;
+  }
 
   return 0;
 }

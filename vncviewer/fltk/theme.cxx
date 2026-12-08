@@ -42,6 +42,10 @@
 #include <FL/Fl_Widget.H>
 #include <FL/fl_ask.H>
 #include <FL/fl_draw.H>
+#include <FL/Fl_Window.H>
+#ifdef WIN32
+#include <FL/x.H>
+#endif
 
 #include "theme.h"
 
@@ -92,6 +96,9 @@ static Fl_Color dark_border(Fl_Color c)
 // Raised surfaces (buttons) are slightly lighter than the background
 static Fl_Color raised_face(Fl_Color c)
 {
+  // Accent buttons keep their colour (white text on it)
+  if (c == FL_SELECTION_COLOR)
+    return c;
   if (dark_mode)
     return fl_color_average(FL_WHITE, c, 0.07);
   return fl_color_average(FL_WHITE, c, 0.75);
@@ -134,8 +141,9 @@ static bool system_accent_color(unsigned char* r, unsigned char* g,
 
 // Give every top level window of ours a dark title bar. FLTK creates
 // the native windows itself, so we catch them as they are shown.
-static void CALLBACK dark_titlebar_hook(HWINEVENTHOOK, DWORD, HWND hwnd,
-                                        LONG idObject, LONG, DWORD, DWORD)
+static void CALLBACK dark_titlebar_hook(HWINEVENTHOOK, DWORD event,
+                                        HWND hwnd, LONG idObject,
+                                        LONG idChild, DWORD, DWORD)
 {
   typedef HRESULT (WINAPI *DwmSetWindowAttributeFn)(HWND, DWORD,
                                                     LPCVOID, DWORD);
@@ -143,7 +151,9 @@ static void CALLBACK dark_titlebar_hook(HWINEVENTHOOK, DWORD, HWND hwnd,
   static bool loaded = false;
   BOOL dark;
 
-  if (idObject != OBJID_WINDOW)
+  if (event == EVENT_OBJECT_DESTROY)
+    return;
+  if ((idObject != OBJID_WINDOW) || (idChild != CHILDID_SELF))
     return;
   if (GetAncestor(hwnd, GA_ROOT) != hwnd)
     return;
@@ -470,6 +480,44 @@ static void filled_round_rect(int x, int y, int w, int h, int r, Fl_Color c)
   fl_rectf(x+r, y, w-r*2, h);
   fl_rectf(x, y+r, r, h-r*2);
   fl_rectf(x+w-r, y+r, r, h-r*2);
+}
+
+void theme_filled_round_rect(int x, int y, int w, int h, int r, Fl_Color c)
+{
+  filled_round_rect(x, y, w, h, r, c);
+}
+
+void theme_round_corners(Fl_Window* win)
+{
+#ifdef WIN32
+  typedef HRESULT (WINAPI *DwmSetWindowAttributeFn)(HWND, DWORD,
+                                                    LPCVOID, DWORD);
+  static DwmSetWindowAttributeFn setattr = nullptr;
+  static bool loaded = false;
+  DWORD pref;
+  COLORREF border;
+
+  if (!win || !win->shown())
+    return;
+
+  if (!loaded) {
+    HMODULE dwm = LoadLibraryA("dwmapi.dll");
+    if (dwm)
+      setattr = (DwmSetWindowAttributeFn)(void*)GetProcAddress(dwm, "DwmSetWindowAttribute");
+    loaded = true;
+  }
+  if (!setattr)
+    return;
+
+  // DWMWA_WINDOW_CORNER_PREFERENCE = DWMWCP_ROUND
+  pref = 2;
+  setattr(fl_xid(win), 33, &pref, sizeof(pref));
+  // DWMWA_BORDER_COLOR
+  border = dark_mode ? RGB(66, 66, 66) : RGB(218, 218, 218);
+  setattr(fl_xid(win), 34, &border, sizeof(border));
+#else
+  (void)win;
+#endif
 }
 
 void theme_draw_check_indicator(int x, int y, int size, bool on,

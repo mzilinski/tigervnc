@@ -53,6 +53,7 @@
 #include "CConn.h"
 #include "OptionsDialog.h"
 #include "DesktopWindow.h"
+#include "dpi.h"
 #include "PlatformPixelBuffer.h"
 #include "i18n.h"
 #include "parameters.h"
@@ -329,6 +330,13 @@ void CConn::socketEvent(FL_SOCKET fd, void *data)
     abort_connection_with_unexpected_error(e);
   }
 
+  // The connection is going away, and the socket may be at EOF which
+  // would wake every (nested) event loop until then
+  if (should_disconnect()) {
+    recursing = false;
+    return;
+  }
+
   when = FL_READ | FL_EXCEPT;
   if (cc->sock->outStream().hasBufferedData())
     when |= FL_WRITE;
@@ -366,7 +374,11 @@ void CConn::initDone()
   if (server.beforeVersion(3, 8) && autoSelect)
     fullColour.setParam(true);
 
-  desktop = new DesktopWindow(server.width(), server.height(), this);
+  {
+    // The session window draws in physical pixels on Windows
+    DpiScope dpiScope(DpiScope::Session);
+    desktop = new DesktopWindow(server.width(), server.height(), this);
+  }
   fullColourPF = desktop->getPreferredPF();
 
   // Force a switch to the format and encoding we'd like

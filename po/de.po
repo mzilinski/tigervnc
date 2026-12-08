@@ -1261,3 +1261,6 @@ msgstr "Benutzername"
 
 msgid "Password"
 msgstr "Passwort"
+
+msgid "More"
+msgstr "Mehr"

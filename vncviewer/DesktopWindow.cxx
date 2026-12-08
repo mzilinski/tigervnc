@@ -39,6 +39,7 @@
 #include <rfb/ScreenSet.h>
 
 #include "DesktopWindow.h"
+#include "dpi.h"
 #include "OptionsDialog.h"
 #include "InfoDialog.h"
 #include "i18n.h"
@@ -183,7 +184,8 @@ DesktopWindow::DesktopWindow(int w, int h, CConn* cc_)
     if (scaleToWindow) {
       // Keep the aspect ratio so the scaled desktop fills the window,
       // and leave room for the title bar
-      double s = std::min((double)sw / w, (double)(sh - 40) / h);
+      double s = std::min((double)sw / w,
+                          (double)(sh - lround(40 * dpi_system_scale())) / h);
       w = (int)lround(w * s);
       h = (int)lround(h * s);
     } else
@@ -392,6 +394,8 @@ void DesktopWindow::resizeFramebuffer(int new_w, int new_h)
   if ((new_w == viewport->fbWidth()) && (new_h == viewport->fbHeight()))
     return;
 
+  DpiScope dpiScope(DpiScope::Session);
+
   maximized = false;
 
 #ifdef WIN32
@@ -444,7 +448,8 @@ void DesktopWindow::resizeFramebuffer(int new_w, int new_h)
 
         Fl::screen_work_area(sx, sy, sw, sh, x(), y());
         if ((ww > sw) || (wh > sh)) {
-          double s = std::min((double)sw / ww, (double)(sh - 40) / wh);
+          double s = std::min((double)sw / ww,
+                              (double)(sh - scaled(40)) / wh);
           ww = (int)lround(ww * s);
           wh = (int)lround(wh * s);
         }
@@ -464,6 +469,8 @@ void DesktopWindow::resizeFramebuffer(int new_w, int new_h)
 void DesktopWindow::updateScaling()
 {
   repositionWidgets();
+  if (toolbarVisible)
+    renderToolbar();
   damage(FL_DAMAGE_ALL);
 }
 
@@ -494,6 +501,7 @@ void DesktopWindow::setCursorPos(const core::Point& pos)
     return;
   }
 #if defined(WIN32)
+  DpiScope dpiScope(DpiScope::Session);
   core::Point wpos = viewport->fbToWidget(pos);
   SetCursorPos(wpos.x + x_root() + viewport->x(),
                wpos.y + y_root() + viewport->y());
@@ -505,9 +513,10 @@ void DesktopWindow::setCursorPos(const core::Point& pos)
   CGWarpMouseCursorPosition(new_pos);
 #else // Assume this is Xlib
   Window rootwindow = DefaultRootWindow(fl_display);
+  core::Point wpos = viewport->fbToWidget(pos);
   XWarpPointer(fl_display, rootwindow, rootwindow, 0, 0, 0, 0,
-               pos.x + x_root() + viewport->x(),
-               pos.y + y_root() + viewport->y());
+               wpos.x + x_root() + viewport->x(),
+               wpos.y + y_root() + viewport->y());
 #endif
 }
 
@@ -617,6 +626,8 @@ void DesktopWindow::draw()
     // Make sure it's properly seen by adjusting it relative to the
     // primary screen rather than the entire window
     if (fullscreen_active()) {
+      DpiScope dpiScope(DpiScope::Session);
+
       assert(Fl::screen_count() >= 1);
 
       core::Rect windowRect, screenRect;
@@ -651,7 +662,7 @@ void DesktopWindow::draw()
     }
 
     ox = X = sx + (sw - overlay.surface->width()) / 2;
-    oy = Y = sy + 50;
+    oy = Y = sy + scaled(50);
     ow = overlay.surface->width();
     oh = overlay.surface->height();
 
@@ -731,6 +742,8 @@ void DesktopWindow::handleClipboardData(const char* data)
 void DesktopWindow::resize(int x, int y, int w, int h)
 {
   bool resizing;
+
+  DpiScope dpiScope(DpiScope::Session);
 
 #if ! (defined(WIN32) || defined(__APPLE__))
   // X11 window managers will treat a resize to cover the entire
@@ -841,8 +854,9 @@ void DesktopWindow::addOverlayError(const char* text, ...)
 
 void DesktopWindow::addOverlay(const char *text)
 {
-  const Fl_Fontsize fontsize = 15;
-  const int margin = 12;
+  const Fl_Fontsize fontsize = scaled(15);
+  const int margin = scaled(12);
+  const int radius = scaled(12);
 
   Fl_Image_Surface *surface;
 
@@ -898,10 +912,10 @@ void DesktopWindow::addOverlay(const char *text)
     for (x = 0;x < w;x++) {
       double cov, inner;
 
-      cov = rounded_coverage(x, y, 0, 0, w, h, 12);
+      cov = rounded_coverage(x, y, 0, 0, w, h, radius);
       if (cov > 0.0) {
         blend_pixel(a, 70, 70, 70, cov * 0.94);
-        inner = rounded_coverage(x, y, 1, 1, w - 2, h - 2, 11);
+        inner = rounded_coverage(x, y, 1, 1, w - 2, h - 2, radius - 1);
         blend_pixel(a, 32, 32, 32, inner * 0.94);
         blend_pixel(a, 255, 255, 255, (*b / 255.0) * cov);
       }
@@ -1101,6 +1115,13 @@ int DesktopWindow::fltkDispatch(int event, Fl_Window *win, void *)
     case FL_FOCUS:
     case FL_UNFOCUS:
       Fl::add_idle(checkFocus, dw);
+      // We will not see the release of a toolbar click if focus is
+      // lost while the button is held
+      if ((event == FL_UNFOCUS) && (dw->toolbarPressed >= 0)) {
+        dw->toolbarPressed = -1;
+        dw->renderToolbar();
+        dw->damage(FL_DAMAGE_USER1);
+      }
       break;
 
     case FL_SHOW:
@@ -1135,6 +1156,10 @@ int DesktopWindow::fltkHandle(int event)
 {
   switch (event) {
   case FL_SCREEN_CONFIGURATION_CHANGED:
+    // FLTK has re-read the screen layout, possibly on behalf of the
+    // session window and hence in its coordinates
+    dpi_refresh_screens();
+
     // Screens removed or added. Recreate fullscreen window if
     // necessary. On Windows, adding a second screen only works
     // reliable if we are using a timer. Otherwise, the window will
@@ -1153,6 +1178,8 @@ void DesktopWindow::fullscreen_on()
   bool allMonitors = fullScreenMode == "all";
   bool selectedMonitors = fullScreenMode == "selected";
   int top, bottom, left, right;
+
+  DpiScope dpiScope(DpiScope::Session);
 
   if (not selectedMonitors and not allMonitors) {
     top = bottom = left = right = Fl::screen_num(x(), y(), w(), h());
@@ -1221,6 +1248,25 @@ void DesktopWindow::fullscreen_on()
 
   if (!fullscreen_active())
     fullscreen();
+}
+
+void DesktopWindow::fullscreen_off()
+{
+  DpiScope dpiScope(DpiScope::Session);
+
+  Fl_Window::fullscreen_off();
+}
+
+double DesktopWindow::uiScale()
+{
+  if (shown())
+    return dpi_window_scale(this);
+  return dpi_system_scale();
+}
+
+int DesktopWindow::scaled(int v)
+{
+  return (int)lround(v * uiScale());
 }
 
 bool DesktopWindow::hasFocus()
@@ -1455,6 +1501,8 @@ void DesktopWindow::remoteResize()
   rfb::ScreenSet layout;
   rfb::ScreenSet::const_iterator iter;
 
+  DpiScope dpiScope(DpiScope::Session);
+
   if (viewOnly)
     return;
 
@@ -1632,6 +1680,10 @@ void DesktopWindow::repositionWidgets()
     // Fit the whole remote desktop inside the window, keeping the
     // aspect ratio (letterboxing the rest)
     s = std::min((double)w() / new_w, (double)h() / new_h);
+    // Snap to 1:1 if we're close enough, as scaling would only blur
+    // things (the slightly larger window just gets a border)
+    if ((s > 1.0) && (s < 1.002))
+      s = 1.0;
     new_w = std::max(1, (int)lround(new_w * s));
     new_h = std::max(1, (int)lround(new_h * s));
   }
@@ -1671,6 +1723,8 @@ void DesktopWindow::repositionWidgets()
     damage(FL_DAMAGE_SCROLL);
   }
 
+  int sbsize = scaled(Fl::scrollbar_size());
+
   // Scrollbars visbility
 
   if (fullscreen_active()) {
@@ -1692,12 +1746,12 @@ void DesktopWindow::repositionWidgets()
     // then neither does; so we don't need to recurse on the "maybe"
     // cases.
 
-    if (w() - (h() < viewport->h() ? Fl::scrollbar_size() : 0) < viewport->w())
+    if (w() - (h() < viewport->h() ? sbsize : 0) < viewport->w())
       hscroll->show();
     else
       hscroll->hide();
 
-    if (h() - (w() < viewport->w() ? Fl::scrollbar_size() : 0) < viewport->h())
+    if (h() - (w() < viewport->w() ? sbsize : 0) < viewport->h())
       vscroll->show();
     else
       vscroll->hide();
@@ -1705,12 +1759,12 @@ void DesktopWindow::repositionWidgets()
 
   // Scrollbars positions
 
-  hscroll->resize(0, h() - Fl::scrollbar_size(),
-                  w() - (vscroll->visible() ? Fl::scrollbar_size() : 0),
-                  Fl::scrollbar_size());
-  vscroll->resize(w() - Fl::scrollbar_size(), 0,
-                  Fl::scrollbar_size(),
-                  h() - (hscroll->visible() ? Fl::scrollbar_size() : 0));
+  hscroll->resize(0, h() - sbsize,
+                  w() - (vscroll->visible() ? sbsize : 0),
+                  sbsize);
+  vscroll->resize(w() - sbsize, 0,
+                  sbsize,
+                  h() - (hscroll->visible() ? sbsize : 0));
 
   // Scrollbars range
 
@@ -1957,7 +2011,7 @@ void DesktopWindow::handleStatsTimeout(void *data)
 
 /* Floating session toolbar */
 
-enum { TB_NAME = -1, TB_FULLSCREEN, TB_SCALE, TB_OPTIONS, TB_INFO,
+enum { TB_NAME = -1, TB_FULLSCREEN, TB_SCALE, TB_OPTIONS, TB_MORE, TB_INFO,
        TB_DISCONNECT };
 
 static const int TB_HEIGHT = 40;
@@ -2032,12 +2086,25 @@ void DesktopWindow::renderToolbar()
   unsigned char *buffer;
   unsigned char ar, ag, ab;
   std::string name;
+  const int tbHeight = scaled(TB_HEIGHT);
+  const int tbPadX = scaled(TB_PAD_X);
+  const int tbGap = scaled(TB_GAP);
+  const int tbRadius = scaled(TB_RADIUS);
+  const Fl_Fontsize tbFontSize = scaled(TB_FONTSIZE);
+  const int s1 = scaled(1), s3 = scaled(3), s4 = scaled(4);
+  const int s5 = scaled(5), s7 = scaled(7), s8 = scaled(8);
+  const int s10 = scaled(10), s11 = scaled(11), s16 = scaled(16);
 
   toolbarItems.clear();
 
   name = cc->server.name();
-  if (name.size() > 32)
-    name = name.substr(0, 30) + "...";
+  if (name.size() > 32) {
+    size_t len = 30;
+    // Don't cut a UTF-8 sequence in half
+    while ((len > 0) && ((name[len] & 0xc0) == 0x80))
+      len--;
+    name = name.substr(0, len) + "...";
+  }
 
   toolbarItems.push_back({TB_NAME, name, 0, 0, false});
   toolbarItems.push_back({TB_FULLSCREEN,
@@ -2049,27 +2116,28 @@ void DesktopWindow::renderToolbar()
                           (bool)scaleToWindow});
 #endif
   toolbarItems.push_back({TB_OPTIONS, _("Options"), 0, 0, false});
+  toolbarItems.push_back({TB_MORE, _("More"), 0, 0, false});
   toolbarItems.push_back({TB_INFO, _("Info"), 0, 0, false});
   toolbarItems.push_back({TB_DISCONNECT, _("Disconnect"), 0, 0, false});
 
   // Layout
 
-  fl_font(FL_HELVETICA, TB_FONTSIZE);
-  x = 6;
+  fl_font(FL_HELVETICA, tbFontSize);
+  x = scaled(6);
   for (ToolbarItem& item : toolbarItems) {
     int tw, th;
 
     tw = th = 0;
     fl_measure(item.label.c_str(), tw, th, 0);
     item.x = x;
-    item.w = tw + TB_PAD_X * 2;
-    x += item.w + TB_GAP;
+    item.w = tw + tbPadX * 2;
+    x += item.w + tbGap;
     // Extra room for the separator after the name
     if (item.id == TB_NAME)
-      x += 8;
+      x += scaled(8);
   }
-  W = x - TB_GAP + 6;
-  H = TB_HEIGHT;
+  W = x - tbGap + scaled(6);
+  H = tbHeight;
 
   // Text mask
 
@@ -2081,7 +2149,7 @@ void DesktopWindow::renderToolbar()
   surface = new Fl_Image_Surface(W, H);
   surface->set_current();
   fl_rectf(0, 0, W, H, 0, 0, 0);
-  fl_font(FL_HELVETICA, TB_FONTSIZE);
+  fl_font(FL_HELVETICA, tbFontSize);
   fl_color(FL_WHITE);
   for (const ToolbarItem& item : toolbarItems)
     fl_draw(item.label.c_str(), item.x, 0, item.w, H, FL_ALIGN_CENTER);
@@ -2105,11 +2173,11 @@ void DesktopWindow::renderToolbar()
       double cov, inner;
 
       // Background pill with a faint outline
-      cov = rounded_coverage(px, py, 0, 0, W, H, TB_RADIUS);
+      cov = rounded_coverage(px, py, 0, 0, W, H, tbRadius);
       if (cov <= 0.0)
         continue;
       blend_pixel(p, 70, 70, 70, cov * 0.95);
-      inner = rounded_coverage(px, py, 1, 1, W - 2, H - 2, TB_RADIUS - 1);
+      inner = rounded_coverage(px, py, 1, 1, W - 2, H - 2, tbRadius - 1);
       blend_pixel(p, 32, 32, 32, inner * 0.95);
 
       for (size_t n = 0; n < toolbarItems.size(); n++) {
@@ -2117,8 +2185,8 @@ void DesktopWindow::renderToolbar()
         double c;
 
         // Separator after the name
-        if ((item.id == TB_NAME) && (px == item.x + item.w + 4) &&
-            (py >= 11) && (py < H - 11))
+        if ((item.id == TB_NAME) && (px == item.x + item.w + s4) &&
+            (py >= s11) && (py < H - s11))
           blend_pixel(p, 90, 90, 90, 1.0);
 
         if (item.id == TB_NAME)
@@ -2126,7 +2194,8 @@ void DesktopWindow::renderToolbar()
 
         // Hover / pressed highlight
         if (((int)n == toolbarHover) || ((int)n == toolbarPressed)) {
-          c = rounded_coverage(px, py, item.x, 5, item.w, H - 10, 7);
+          c = rounded_coverage(px, py, item.x, s5, item.w,
+                               H - s10, s7);
           if (item.id == TB_DISCONNECT)
             blend_pixel(p, 196, 43, 28, c);
           else
@@ -2136,8 +2205,8 @@ void DesktopWindow::renderToolbar()
 
         // Accent marker under toggled entries
         if (item.toggled) {
-          c = rounded_coverage(px, py, item.x + item.w/2 - 8, H - 8,
-                               16, 3, 1);
+          c = rounded_coverage(px, py, item.x + item.w/2 - s8,
+                               H - s8, s16, s3, s1);
           blend_pixel(p, ar, ag, ab, c);
         }
       }
@@ -2179,7 +2248,7 @@ void DesktopWindow::toolbarRect(int &tx, int &ty, int &tw, int &th)
   tw = toolbarSurface->width();
   th = toolbarSurface->height();
   tx = (w() - (vscroll->visible() ? vscroll->w() : 0) - tw) / 2;
-  ty = TB_TOP;
+  ty = scaled(TB_TOP);
 }
 
 int DesktopWindow::toolbarItemAt(int ex, int ey)
@@ -2262,15 +2331,47 @@ void DesktopWindow::toolbarAction(int id)
     updateScaling();
     break;
   case TB_OPTIONS:
-    OptionsDialog::showDialog();
+    {
+      DpiScope dpiScope(DpiScope::Dialog);
+      OptionsDialog::showDialog();
+    }
     break;
   case TB_INFO:
-    show_info_dialog(_("VNC connection info"), cc->server.name(),
+    {
+      DpiScope dpiScope(DpiScope::Dialog);
+      show_info_dialog(_("VNC connection info"), cc->server.name(),
                      _("Connection details"), cc->connectionInfoRows(),
                      nullptr, true);
+    }
+    break;
+  case TB_MORE:
+    {
+      int tx, ty, tw, th;
+
+      int ox, oy;
+      bool found;
+
+      // Open right below the button
+      toolbarRect(tx, ty, tw, th);
+      found = false;
+      ox = oy = 0;
+      for (const ToolbarItem& item : toolbarItems) {
+        if (item.id != TB_MORE)
+          continue;
+        ox = tx + item.x - Fl::event_x();
+        oy = ty + th + scaled(6) - Fl::event_y();
+        found = true;
+        break;
+      }
+
+      // The menu runs its own event loop, which may rebuild
+      // toolbarItems, so nothing of it may be used after this
+      if (found)
+        viewport->popupContextMenu(true, ox, oy);
+    }
     break;
   case TB_DISCONNECT:
-    disconnect();
+    disconnect_to_dialog();
     return;
   }
 
@@ -2307,12 +2408,13 @@ int DesktopWindow::handleToolbarEvent(int event)
   ey = Fl::event_y();
 
   // Touching the top edge reveals the toolbar
-  if ((event == FL_MOVE) && (ey <= 2) && !toolbarVisible)
+  if ((event == FL_MOVE) && (ey <= scaled(2)) && !toolbarVisible)
     showToolbar(true);
 
   // A click that started on the toolbar stays with it
   if (toolbarPressed >= 0) {
-    if (event == FL_RELEASE) {
+    if ((event == FL_RELEASE) &&
+        (Fl::event_button() == FL_LEFT_MOUSE)) {
       int pressed = toolbarPressed;
 
       toolbarPressed = -1;
@@ -2324,6 +2426,11 @@ int DesktopWindow::handleToolbarEvent(int event)
     }
     return 1;
   }
+
+  // Drags that started in the session belong to the session, even
+  // when they pass over the toolbar
+  if ((event == FL_DRAG) || (event == FL_RELEASE))
+    return -1;
 
   item = toolbarVisible ? toolbarItemAt(ex, ey) : -2;
 
@@ -2360,7 +2467,7 @@ int DesktopWindow::handleToolbarEvent(int event)
     }
 
     // Hide once the pointer has moved well away from it
-    if ((ey > TB_TOP + TB_HEIGHT + 40) &&
+    if ((ey > scaled(TB_TOP + TB_HEIGHT + 40)) &&
         !Fl::has_timeout(handleToolbarHide, this))
       Fl::add_timeout(0.6, handleToolbarHide, this);
   }

@@ -10,6 +10,7 @@ add_executable(vncviewer
   fltk/Fl_Navigation.cxx
   fltk/event_dispatch_handler.cxx
   fltk/theme.cxx
+  fltk/Fl_Theme_Menu.cxx
   BaseTouchHandler.cxx
   CConn.cxx
   DesktopWindow.cxx
@@ -19,6 +20,7 @@ add_executable(vncviewer
   ShortcutHandler.cxx
   Surface.cxx
   InfoDialog.cxx
+  dpi.cxx
   OptionsDialog.cxx
   PlatformPixelBuffer.cxx
   Viewport.cxx

@@ -28,6 +28,8 @@ void abort_connection(const char *error, ...)
 void abort_connection_with_unexpected_error(const std::exception &);
 
 void disconnect();
+// Ends the session and goes back to the connection dialog
+void disconnect_to_dialog();
 bool should_disconnect();
 
 void about_vncviewer();

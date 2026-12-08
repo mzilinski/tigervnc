@@ -66,6 +66,14 @@ protected:
 
 bool theme_is_dark();
 
+// Filled rectangle with rounded corners
+void theme_filled_round_rect(int x, int y, int w, int h, int r, Fl_Color c);
+
+class Fl_Window;
+// Rounded corners (and a matching border) for borderless popups on
+// Windows 11; no-op elsewhere
+void theme_round_corners(Fl_Window* win);
+
 class Fl_Group;
 // No dotted focus rectangles on push buttons
 void theme_clear_button_focus(Fl_Group* group);

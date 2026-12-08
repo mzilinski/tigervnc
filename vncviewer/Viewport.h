@@ -28,7 +28,7 @@
 #include "Keyboard.h"
 #include "ShortcutHandler.h"
 
-class Fl_Menu_Button;
+class Fl_Theme_Menu;
 class Fl_RGB_Image;
 
 class CConn;
@@ -86,6 +86,12 @@ public:
 
   int handle(int event) override;
 
+  // Session menu. From the toolbar (extrasOnly) it leaves out what the
+  // toolbar already offers. The offset (in window pixels) moves the
+  // menu relative to the pointer.
+  void popupContextMenu(bool extrasOnly = false,
+                        int offsetX = 0, int offsetY = 0);
+
 protected:
   void sendPointerEvent(const core::Point& pos,
                         uint16_t buttonMask) override;
@@ -119,8 +125,7 @@ private:
                    int& sx, int& sy, int& sw, int& sh,
                    int& dx, int& dy, int& dw, int& dh);
 
-  void initContextMenu();
-  void popupContextMenu();
+  void initContextMenu(Fl_Theme_Menu* menu, bool extrasOnly);
 
   static void handleOptions(void *data);
 
@@ -146,7 +151,6 @@ private:
 
   int clipboardSource;
 
-  Fl_Menu_Button *contextMenu;
 
   bool menuCtrlKey;
   bool menuAltKey;

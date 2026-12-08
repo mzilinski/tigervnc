@@ -91,14 +91,16 @@ void show_info_dialog(const char* title, const char* heading,
 
   // Heading
 
-  Fl_Box* box = new Fl_Box(MARGIN, y, width - MARGIN*2, 28, heading);
+  Fl_Box* box = new Fl_Box(MARGIN, y, width - MARGIN*2, 28);
+  box->copy_label(heading);
   box->labelsize(20);
   box->labelfont(FL_HELVETICA_BOLD);
   box->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE | FL_ALIGN_CLIP);
   y += 28 + 2;
 
   if (subheading && *subheading) {
-    box = new Fl_Box(MARGIN, y, width - MARGIN*2, 20, subheading);
+    box = new Fl_Box(MARGIN, y, width - MARGIN*2, 20);
+    box->copy_label(subheading);
     box->labelsize(13);
     box->labelcolor(dimmed());
     box->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE | FL_ALIGN_CLIP);
@@ -141,7 +143,8 @@ void show_info_dialog(const char* title, const char* heading,
     fl_font(FL_HELVETICA, 12);
     fl_measure(footnote, w, h, 0);
 
-    box = new Fl_Box(MARGIN, y, width - MARGIN*2, h, footnote);
+    box = new Fl_Box(MARGIN, y, width - MARGIN*2, h);
+    box->copy_label(footnote);
     box->labelsize(12);
     box->labelcolor(dimmed());
     box->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE | FL_ALIGN_TOP |

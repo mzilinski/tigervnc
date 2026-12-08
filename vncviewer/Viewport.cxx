@@ -51,11 +51,13 @@
 
 #include "fltk/layout.h"
 #include "fltk/util.h"
+#include "fltk/Fl_Theme_Menu.h"
 #include "Viewport.h"
 #include "InfoDialog.h"
 #include "CConn.h"
 #include "OptionsDialog.h"
 #include "DesktopWindow.h"
+#include "dpi.h"
 #include "i18n.h"
 #include "parameters.h"
 #include "vncviewer.h"
@@ -66,7 +68,6 @@
 #include <FL/fl_ask.H>
 
 #include <FL/Fl_Menu.H>
-#include <FL/Fl_Menu_Button.H>
 #include <FL/x.H>
 
 #if defined(WIN32)
@@ -127,17 +128,6 @@ Viewport::Viewport(int w, int h, CConn* cc_)
   frameBuffer = new PlatformPixelBuffer(w, h);
   assert(frameBuffer);
   cc->setFramebuffer(frameBuffer);
-
-  contextMenu = new Fl_Menu_Button(0, 0, 0, 0);
-  // Setting box type to FL_NO_BOX prevents it from trying to draw the
-  // button component (which we don't want)
-  contextMenu->box(FL_NO_BOX);
-
-  // The (invisible) button associated with this widget can mess with
-  // things like Fl_Scroll so we need to get rid of any parents.
-  // Unfortunately that's not possible because of STR #2654, but
-  // reparenting to the current window works for most cases.
-  window()->add(contextMenu);
 
   unsigned modifierMask = 0;
   for (core::EnumListEntry key : shortcutModifiers)
@@ -256,9 +246,6 @@ void Viewport::updateScale()
   // Scaled rendering is implemented on all platforms
   if (frameBuffer->width() > 0)
     s = (double)w() / frameBuffer->width();
-  // Snap to 1:1 if we're close enough
-  if (fabs(s - 1.0) < 0.002)
-    s = 1.0;
 #endif
 
   if (s == scaleFactor)
@@ -915,7 +902,7 @@ void Viewport::handleKeyPress(int systemKeyCode,
       case XK_Return:
         if (window()->fullscreen_active()) {
           fullScreen.setParam(false);
-          window()->fullscreen_off();
+          ((DesktopWindow*)window())->fullscreen_off();
         } else {
           fullScreen.setParam(true);
           ((DesktopWindow*)window())->fullscreen_on();
@@ -1043,65 +1030,58 @@ int Viewport::handleSystemEvent(void *event, void *data)
 // FIXME: gcc confuses ID_DISCONNECT with NULL
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wzero-as-null-pointer-constant"
-void Viewport::initContextMenu()
+void Viewport::initContextMenu(Fl_Theme_Menu* menu, bool extrasOnly)
 {
-  contextMenu->clear();
+  unsigned modifierMask;
+  std::string fullscreenKey;
 
-  fltk_menu_add(contextMenu, p_("ContextMenu|", "Disconn&ect"),
-                0, nullptr, (void*)ID_DISCONNECT, FL_MENU_DIVIDER);
+  modifierMask = 0;
+  for (core::EnumListEntry key : shortcutModifiers)
+    modifierMask |= ShortcutHandler::parseModifier(key.getValueStr().c_str());
+  if (modifierMask) {
+    fullscreenKey = ShortcutHandler::modifierPrefix(modifierMask);
+    fullscreenKey += "Enter";
+  }
 
-  fltk_menu_add(contextMenu, p_("ContextMenu|", "&Full screen"),
-                0, nullptr, (void*)ID_FULLSCREEN,
-                FL_MENU_TOGGLE | (window()->fullscreen_active()?FL_MENU_VALUE:0));
-  fltk_menu_add(contextMenu, p_("ContextMenu|", "Minimi&ze"),
-                0, nullptr, (void*)ID_MINIMIZE, 0);
-  fltk_menu_add(contextMenu, p_("ContextMenu|", "Resize &window to session"),
-                0, nullptr, (void*)ID_RESIZE,
-                (window()->fullscreen_active()?FL_MENU_INACTIVE:0)
-#ifndef HAVE_SCALING
-                | FL_MENU_DIVIDER
-#endif
-               );
+  if (!extrasOnly) {
+    menu->add_toggle(p_("ContextMenu|", "&Full screen"), ID_FULLSCREEN,
+                     window()->fullscreen_active(),
+                     fullscreenKey.empty() ? nullptr : fullscreenKey.c_str());
 #ifdef HAVE_SCALING
-  fltk_menu_add(contextMenu, p_("ContextMenu|", "&Scale to window"),
-                0, nullptr, (void*)ID_SCALE,
-                FL_MENU_TOGGLE | (scaleToWindow?FL_MENU_VALUE:0) |
-                FL_MENU_DIVIDER);
+    menu->add_toggle(p_("ContextMenu|", "&Scale to window"), ID_SCALE,
+                     scaleToWindow);
 #endif
+    menu->add(p_("ContextMenu|", "Resize &window to session"), ID_RESIZE);
+    menu->set_active(ID_RESIZE, !window()->fullscreen_active());
+    menu->add(p_("ContextMenu|", "Minimi&ze"), ID_MINIMIZE);
+    menu->add_divider();
+  }
 
-  fltk_menu_add(contextMenu, p_("ContextMenu|", "&Ctrl"),
-                0, nullptr, (void*)ID_CTRL,
-                FL_MENU_TOGGLE | (menuCtrlKey?FL_MENU_VALUE:0));
-  fltk_menu_add(contextMenu, p_("ContextMenu|", "&Alt"),
-                0, nullptr, (void*)ID_ALT,
-                FL_MENU_TOGGLE | (menuAltKey?FL_MENU_VALUE:0));
+  menu->add_toggle(p_("ContextMenu|", "&Ctrl"), ID_CTRL, menuCtrlKey);
+  menu->add_toggle(p_("ContextMenu|", "&Alt"), ID_ALT, menuAltKey);
+  menu->add(p_("ContextMenu|", "Send Ctrl-Alt-&Del"), ID_CTRLALTDEL);
+  menu->add(p_("ContextMenu|", "&Refresh screen"), ID_REFRESH);
 
-  fltk_menu_add(contextMenu, p_("ContextMenu|", "Send Ctrl-Alt-&Del"),
-                0, nullptr, (void*)ID_CTRLALTDEL, FL_MENU_DIVIDER);
+  // The toolbar has everything else
+  if (extrasOnly)
+    return;
 
-  fltk_menu_add(contextMenu, p_("ContextMenu|", "&Refresh screen"),
-                0, nullptr, (void*)ID_REFRESH, FL_MENU_DIVIDER);
+  menu->add_divider();
 
-  fltk_menu_add(contextMenu, p_("ContextMenu|", "&Options..."),
-                0, nullptr, (void*)ID_OPTIONS, 0);
-  fltk_menu_add(contextMenu, p_("ContextMenu|", "Connection &info..."),
-                0, nullptr, (void*)ID_INFO, 0);
-  fltk_menu_add(contextMenu, p_("ContextMenu|", "About &TigerVNC..."),
-                0, nullptr, (void*)ID_ABOUT, 0);
+  menu->add(p_("ContextMenu|", "&Options..."), ID_OPTIONS);
+  menu->add(p_("ContextMenu|", "Connection &info..."), ID_INFO);
+  menu->add(p_("ContextMenu|", "About &TigerVNC..."), ID_ABOUT);
+  menu->add_divider();
+
+  menu->add(p_("ContextMenu|", "Disconn&ect"), ID_DISCONNECT);
+  menu->set_danger(ID_DISCONNECT);
 }
 #pragma GCC diagnostic pop
 
-void Viewport::popupContextMenu()
+void Viewport::popupContextMenu(bool extrasOnly, int offsetX, int offsetY)
 {
-  const Fl_Menu_Item *m;
+  int id;
   char buffer[1024];
-
-  // Make sure the menu is reset to its initial state between goes or
-  // it will start up highlighting the previously selected entry.
-  contextMenu->value(-1);
-
-  // initialize context menu before display
-  initContextMenu();
 
   // Unfortunately FLTK doesn't reliably restore the mouse pointer for
   // menus, so we have to help it out.
@@ -1111,24 +1091,48 @@ void Viewport::popupContextMenu()
   // FLTK also doesn't switch focus properly for menus
   Fl::handle(FL_UNFOCUS, window());
 
-  m = contextMenu->popup();
+  {
+    // The menu is scaled by the system, unlike the session window,
+    // so it is positioned and shown in its coordinate system
+    DpiScope dpiScope(DpiScope::Dialog);
+    Fl_Theme_Menu menu;
+    int mx, my;
 
+    initContextMenu(&menu, extrasOnly);
+
+    Fl::get_mouse(mx, my);
+
+    // The session window may use a different scale than the menu
+    mx += (int)lround(offsetX / dpi_window_scale(window()));
+    my += (int)lround(offsetY / dpi_window_scale(window()));
+
+    id = menu.popup(mx, my, should_disconnect);
+  }
+
+  // Only give the session the focus back if it still has it
+  // from the system's point of view, or we would grab the keyboard
+  // while another application is active
+#ifdef WIN32
+  if (GetForegroundWindow() == fl_xid(window()))
+    Fl::handle(FL_FOCUS, window());
+#else
   Fl::handle(FL_FOCUS, window());
+#endif
 
   // Back to our proper mouse pointer.
   if (Fl::belowmouse() == this)
     showCursor();
 
-  if (m == nullptr)
+  if ((id < 0) || should_disconnect())
     return;
 
-  switch (m->argument()) {
+  switch (id) {
   case ID_DISCONNECT:
-    disconnect();
+    disconnect_to_dialog();
     break;
   case ID_FULLSCREEN:
     if (window()->fullscreen_active())
-      window()->fullscreen_off();
+      ((DesktopWindow*)window())->fullscreen_off();
     else
       ((DesktopWindow*)window())->fullscreen_on();
     break;
@@ -1137,7 +1141,7 @@ void Viewport::popupContextMenu()
     // FIXME: Workaround for not being able to minimize in fullscreen
     // https://github.com/TigerVNC/tigervnc/pull/1813
     if (window()->fullscreen_active())
-      window()->fullscreen_off();
+      ((DesktopWindow*)window())->fullscreen_off();
 #endif
     window()->iconize();
     break;
@@ -1145,6 +1149,7 @@ void Viewport::popupContextMenu()
     if (window()->fullscreen_active())
       break;
     {
+      DpiScope dpiScope(DpiScope::Session);
       int sx, sy, sw, sh;
       int ww, wh;
 
@@ -1155,7 +1160,8 @@ void Viewport::popupContextMenu()
       // enabled) will take care of the rest
       Fl::screen_work_area(sx, sy, sw, sh, window()->x(), window()->y());
       if (scaleToWindow && ((ww > sw) || (wh > sh))) {
-        double s = std::min((double)sw / ww, (double)(sh - 40) / wh);
+        double s = std::min((double)sw / ww,
+                            (double)(sh - ((DesktopWindow*)window())->scaled(40)) / wh);
         ww = (int)lround(ww * s);
         wh = (int)lround(wh * s);
       }
@@ -1168,14 +1174,14 @@ void Viewport::popupContextMenu()
     ((DesktopWindow*)window())->updateScaling();
     break;
   case ID_CTRL:
-    if (m->value())
+    if (!menuCtrlKey)
       sendKeyPress(FAKE_CTRL_KEY_CODE, 0x1d, XK_Control_L);
     else
       sendKeyRelease(FAKE_CTRL_KEY_CODE);
     menuCtrlKey = !menuCtrlKey;
     break;
   case ID_ALT:
-    if (m->value())
+    if (!menuAltKey)
       sendKeyPress(FAKE_ALT_KEY_CODE, 0x38, XK_Alt_L);
     else
       sendKeyRelease(FAKE_ALT_KEY_CODE);
@@ -1194,16 +1200,25 @@ void Viewport::popupContextMenu()
     cc->refreshFramebuffer();
     break;
   case ID_OPTIONS:
-    OptionsDialog::showDialog();
+    {
+      DpiScope dpiScope(DpiScope::Dialog);
+      OptionsDialog::showDialog();
+    }
     break;
   case ID_INFO:
-    (void)buffer;
-    show_info_dialog(_("VNC connection info"), cc->server.name(),
-                     _("Connection details"), cc->connectionInfoRows(),
-                     nullptr, true);
+    {
+      DpiScope dpiScope(DpiScope::Dialog);
+      (void)buffer;
+      show_info_dialog(_("VNC connection info"), cc->server.name(),
+                       _("Connection details"), cc->connectionInfoRows(),
+                       nullptr, true);
+    }
     break;
   case ID_ABOUT:
-    about_vncviewer();
+    {
+      DpiScope dpiScope(DpiScope::Dialog);
+      about_vncviewer();
+    }
     break;
   }
 }

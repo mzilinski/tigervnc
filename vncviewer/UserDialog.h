@@ -33,7 +33,7 @@ public:
   // UserMsgBox callbacks
   bool showMsgBox(rfb::MsgBoxFlags flags, const char* title, const char* text);
 
-  void resetPassword();
+  static void resetPassword();
 
 private:
   static std::string savedUsername;

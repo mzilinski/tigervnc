@@ -83,6 +83,11 @@ public:
   int handle(int event) override;
 
   void fullscreen_on();
+  void fullscreen_off();
+
+  // Scale factor for things we draw ourselves in this window
+  double uiScale();
+  int scaled(int v);
 
   // Grab keyboard events from desktop environment
   void grabKeyboard();
