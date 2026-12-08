@@ -1,3 +1,54 @@
+About this fork
+===============
+
+This is an **unofficial, personal fork** of `TigerVNC
+<https://github.com/TigerVNC/tigervnc>`_ 1.16.2. It is not affiliated with or
+endorsed by the TigerVNC project. Please do not report problems with this
+build to the TigerVNC developers.
+
+The changes were written with the help of an AI assistant (Claude). TigerVNC
+does not accept AI-generated contributions, so this branch is not intended
+for upstream. The feature request for scaling is tracked in
+`TigerVNC/tigervnc#2204 <https://github.com/TigerVNC/tigervnc/issues/2204>`_.
+
+The changes only affect the viewer (``vncviewer``). It was mainly built to
+control the macOS Screen Sharing server from a Windows PC.
+
+Changes
+-------
+
+- **Scale to window**: the remote desktop is scaled to fit the window while
+  keeping its aspect ratio, in windowed and full-screen mode. Enabled by
+  default (``ScaleToWindow``) and can be switched off in the options, the
+  context menu (Ctrl+Alt+M) or the session toolbar. Drawing uses
+  ``StretchBlt``/``HALFTONE`` on Windows, Core Graphics on macOS and XRender
+  on X11.
+- **Dark theme**: follows the Windows light/dark setting and accent colour,
+  including dark title bars.
+- **Redesigned dialogs**: connection dialog with a list of recent servers,
+  options, login and info dialogs.
+- **Session toolbar**: appears at the top edge of the window (full screen,
+  scaling, options, info, disconnect).
+- **Visible cursor**: the system cursor is shown by default, because the
+  macOS Screen Sharing server does not send a cursor shape.
+- **German translation** for all new strings.
+- **Build fixes**: compatibility with Nettle 4 and MinGW (``closesocket``).
+
+Building
+--------
+
+Build as described in ``BUILDING.txt``. This version needs **FLTK 1.3**
+(FLTK 1.4 is not supported by TigerVNC 1.16). For the German translation,
+configure with ``-DENABLE_NLS=ON``.
+
+Licence
+-------
+
+Like TigerVNC, this fork is licensed under the GNU General Public License,
+version 2 or later. See ``LICENCE.TXT``. All original copyright notices are
+retained. The full history of changes is available in this repository.
+
+
 About TigerVNC
 ==============
 
