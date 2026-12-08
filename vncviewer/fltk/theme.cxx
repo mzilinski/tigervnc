@@ -26,6 +26,9 @@
 #endif
 
 #include <assert.h>
+#include <string.h>
+
+#include <algorithm>
 
 #ifdef WIN32
 #include <windows.h>
@@ -69,15 +72,98 @@ static void fixed_pie(int x,int y,int w,int h,double a1,double a2) {
 #define fl_pie fixed_pie
 #endif
 
+// Follow the system dark mode (only detected on Windows for now)
+static bool dark_mode = false;
+
 static Fl_Color light_border(Fl_Color c)
 {
+  if (dark_mode)
+    return fl_color_average(FL_WHITE, c, 0.10);
   return fl_color_average(FL_BLACK, c, 0.12);
 }
 
 static Fl_Color dark_border(Fl_Color c)
 {
+  if (dark_mode)
+    return fl_color_average(FL_WHITE, c, 0.04);
   return fl_color_average(FL_BLACK, c, 0.33);
 }
+
+// Raised surfaces (buttons) are slightly lighter than the background
+static Fl_Color raised_face(Fl_Color c)
+{
+  if (dark_mode)
+    return fl_color_average(FL_WHITE, c, 0.07);
+  return fl_color_average(FL_WHITE, c, 0.75);
+}
+
+#ifdef WIN32
+static bool system_uses_dark_mode()
+{
+  DWORD value, size;
+
+  size = sizeof(value);
+  if (RegGetValueA(HKEY_CURRENT_USER,
+                   "Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
+                   "AppsUseLightTheme", RRF_RT_REG_DWORD, nullptr,
+                   &value, &size) != ERROR_SUCCESS)
+    return false;
+
+  return value == 0;
+}
+
+static bool system_accent_color(unsigned char* r, unsigned char* g,
+                                unsigned char* b)
+{
+  DWORD value, size;
+
+  // Stored as 0xAABBGGRR
+  size = sizeof(value);
+  if (RegGetValueA(HKEY_CURRENT_USER,
+                   "Software\\Microsoft\\Windows\\DWM",
+                   "AccentColor", RRF_RT_REG_DWORD, nullptr,
+                   &value, &size) != ERROR_SUCCESS)
+    return false;
+
+  *r = value & 0xff;
+  *g = (value >> 8) & 0xff;
+  *b = (value >> 16) & 0xff;
+
+  return true;
+}
+
+// Give every top level window of ours a dark title bar. FLTK creates
+// the native windows itself, so we catch them as they are shown.
+static void CALLBACK dark_titlebar_hook(HWINEVENTHOOK, DWORD, HWND hwnd,
+                                        LONG idObject, LONG, DWORD, DWORD)
+{
+  typedef HRESULT (WINAPI *DwmSetWindowAttributeFn)(HWND, DWORD,
+                                                    LPCVOID, DWORD);
+  static DwmSetWindowAttributeFn setattr = nullptr;
+  static bool loaded = false;
+  BOOL dark;
+
+  if (idObject != OBJID_WINDOW)
+    return;
+  if (GetAncestor(hwnd, GA_ROOT) != hwnd)
+    return;
+
+  if (!loaded) {
+    HMODULE dwm = LoadLibraryA("dwmapi.dll");
+    if (dwm)
+      setattr = (DwmSetWindowAttributeFn)(void*)GetProcAddress(dwm, "DwmSetWindowAttribute");
+    loaded = true;
+  }
+  if (!setattr)
+    return;
+
+  dark = TRUE;
+  // DWMWA_USE_IMMERSIVE_DARK_MODE (20 on Windows 10 20H1 and newer,
+  // 19 on older builds)
+  if (FAILED(setattr(hwnd, 20, &dark, sizeof(dark))))
+    setattr(hwnd, 19, &dark, sizeof(dark));
+}
+#endif
 
 static void theme_round_frame(bool up, int x, int y, int w, int h,
                               int r, Fl_Color c)
@@ -165,8 +251,7 @@ static void theme_round_rect(int x, int y, int w, int h, int r,
 
 static void theme_up_box(int x, int y, int w, int h, Fl_Color c)
 {
-  theme_round_rect(x, y, w, h, RADIUS,
-                   fl_color_average(FL_WHITE, c, 0.75));
+  theme_round_rect(x, y, w, h, RADIUS, raised_face(c));
   theme_up_frame(x, y, w, h, c);
 }
 
@@ -235,9 +320,18 @@ void init_theme()
   // FIXME: Should also handle dark mode
 
 #if defined(WIN32)
-  // Windows 11
-  Fl::foreground(26, 26, 26);
-  Fl::background(243, 243, 243);
+  dark_mode = system_uses_dark_mode();
+  if (dark_mode) {
+    // Windows 11 dark
+    Fl::foreground(255, 255, 255);
+    Fl::background(32, 32, 32);
+    Fl::background2(45, 45, 45);
+    Fl::set_color(FL_INACTIVE_COLOR, 120, 120, 120);
+  } else {
+    // Windows 11
+    Fl::foreground(26, 26, 26);
+    Fl::background(243, 243, 243);
+  }
 #elif defined(__APPLE__)
   // FIXME: Text is rendered slightly lighter than what we specify here
   //        for some odd reason. The target is (38, 38, 38).
@@ -250,8 +344,19 @@ void init_theme()
 #endif
 
 #if defined(WIN32)
-  // Windows 11 default accent color
-  Fl::set_color(FL_SELECTION_COLOR, 0, 103, 192);
+  unsigned char ar, ag, ab;
+  if (system_accent_color(&ar, &ag, &ab))
+    Fl::set_color(FL_SELECTION_COLOR, ar, ag, ab);
+  else if (dark_mode)
+    Fl::set_color(FL_SELECTION_COLOR, 76, 194, 255);
+  else
+    // Windows 11 default accent color
+    Fl::set_color(FL_SELECTION_COLOR, 0, 103, 192);
+
+  if (dark_mode)
+    SetWinEventHook(EVENT_OBJECT_CREATE, EVENT_OBJECT_SHOW, nullptr,
+                    dark_titlebar_hook, GetCurrentProcessId(), 0,
+                    WINEVENT_OUTOFCONTEXT);
 #elif defined(__APPLE__)
   Fl::set_color(FL_SELECTION_COLOR, 0, 122, 255);
 #else
@@ -261,8 +366,13 @@ void init_theme()
 
   // The arrow on Fl_Return_Button gets a invisible, so let's adjust it
   // to compensate for our lighter buttons
-  Fl::set_color(FL_LIGHT3, light_border(fl_color_average(FL_WHITE, FL_BACKGROUND_COLOR, 0.5)));
-  Fl::set_color(FL_DARK3, dark_border(fl_color_average(FL_WHITE, FL_BACKGROUND_COLOR, 0.5)));
+  if (dark_mode) {
+    Fl::set_color(FL_LIGHT3, fl_color_average(FL_WHITE, FL_BACKGROUND_COLOR, 0.35));
+    Fl::set_color(FL_DARK3, fl_color_average(FL_WHITE, FL_BACKGROUND_COLOR, 0.20));
+  } else {
+    Fl::set_color(FL_LIGHT3, light_border(fl_color_average(FL_WHITE, FL_BACKGROUND_COLOR, 0.5)));
+    Fl::set_color(FL_DARK3, dark_border(fl_color_average(FL_WHITE, FL_BACKGROUND_COLOR, 0.5)));
+  }
 
   // We will override the box types later, but changing scheme affects
   // more things than just those, so we still want to switch from the
@@ -329,4 +439,282 @@ void init_theme()
 #else
   // FIXME: Get font from GTK or QT
 #endif
+}
+
+bool theme_is_dark()
+{
+  return dark_mode;
+}
+
+// Border colour for unchecked indicators
+static Fl_Color indicator_border(bool active)
+{
+  Fl_Color c;
+
+  c = fl_color_average(FL_FOREGROUND_COLOR, FL_BACKGROUND_COLOR, 0.55);
+  return active ? c : fl_inactive(c);
+}
+
+static Fl_Color accent(bool active)
+{
+  return active ? FL_SELECTION_COLOR : fl_inactive(FL_SELECTION_COLOR);
+}
+
+static void filled_round_rect(int x, int y, int w, int h, int r, Fl_Color c)
+{
+  fl_color(c);
+  fl_pie(x, y, r*2, r*2, 90.0, 180.0);
+  fl_pie(x+w-r*2, y, r*2, r*2, 0.0, 90.0);
+  fl_pie(x, y+h-r*2, r*2, r*2, 180.0, 270.0);
+  fl_pie(x+w-r*2, y+h-r*2, r*2, r*2, 270.0, 360.0);
+  fl_rectf(x+r, y, w-r*2, h);
+  fl_rectf(x, y+r, r, h-r*2);
+  fl_rectf(x+w-r, y+r, r, h-r*2);
+}
+
+void theme_draw_check_indicator(int x, int y, int size, bool on,
+                                bool active)
+{
+  const int r = 3;
+
+  if (on) {
+    filled_round_rect(x, y, size, size, r, accent(active));
+
+    // Check mark
+    fl_color(active ? FL_WHITE : fl_inactive(FL_WHITE));
+    fl_line_style(FL_SOLID | FL_CAP_ROUND | FL_JOIN_ROUND, 2);
+    fl_line(x + (int)(size*0.24), y + (int)(size*0.52),
+            x + (int)(size*0.42), y + (int)(size*0.70),
+            x + (int)(size*0.77), y + (int)(size*0.32));
+    fl_line_style(0);
+  } else {
+    // Outline plus field
+    filled_round_rect(x, y, size, size, r, indicator_border(active));
+    filled_round_rect(x+1, y+1, size-2, size-2, r-1, FL_BACKGROUND2_COLOR);
+  }
+}
+
+void theme_draw_radio_indicator(int x, int y, int size, bool on,
+                                bool active)
+{
+  if (on) {
+    int d;
+
+    fl_color(accent(active));
+    fl_pie(x, y, size, size, 0.0, 360.0);
+
+    d = (size * 2 + 2) / 5;
+    if ((size - d) & 1)
+      d++;
+    fl_color(active ? FL_WHITE : fl_inactive(FL_WHITE));
+    fl_pie(x + (size - d)/2, y + (size - d)/2, d, d, 0.0, 360.0);
+  } else {
+    fl_color(indicator_border(active));
+    fl_pie(x, y, size, size, 0.0, 360.0);
+    fl_color(FL_BACKGROUND2_COLOR);
+    fl_pie(x+1, y+1, size-2, size-2, 0.0, 360.0);
+  }
+}
+
+/* Sidebar navigation entries */
+
+Fl_Nav_Button::Fl_Nav_Button(int X, int Y, int W, int H, const char* L)
+  : Fl_Button(X, Y, W, H, L), hover(false)
+{
+  box(FL_FLAT_BOX);
+  type(FL_RADIO_BUTTON);
+  align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE | FL_ALIGN_WRAP);
+  clear_visible_focus();
+}
+
+void Fl_Nav_Button::draw()
+{
+  Fl_Color bg, hl;
+  const int pad = 6;
+
+  bg = parent() ? parent()->color() : FL_BACKGROUND_COLOR;
+  fl_rectf(x(), y(), w(), h(), bg);
+
+  if (dark_mode)
+    hl = fl_color_average(FL_WHITE, bg, value() ? 0.10 : 0.06);
+  else
+    hl = fl_color_average(FL_BLACK, bg, value() ? 0.08 : 0.04);
+
+  if (value() || hover)
+    filled_round_rect(x() + pad, y() + 2, w() - pad*2, h() - 4, 5, hl);
+
+  // Accent bar on the selected entry
+  if (value())
+    filled_round_rect(x() + pad, y() + h()/2 - 8, 3, 16, 1,
+                      FL_SELECTION_COLOR);
+
+  draw_label(x() + pad + 14, y(), w() - pad*2 - 18, h());
+}
+
+int Fl_Nav_Button::handle(int event)
+{
+  switch (event) {
+  case FL_ENTER:
+    hover = true;
+    redraw();
+    break;
+  case FL_LEAVE:
+    hover = false;
+    redraw();
+    break;
+  }
+
+  return Fl_Button::handle(event);
+}
+
+/* Flat buttons */
+
+Fl_Flat_Button::Fl_Flat_Button(int X, int Y, int W, int H, const char* L)
+  : Fl_Button(X, Y, W, H, L), hover(false)
+{
+  box(FL_NO_BOX);
+  clear_visible_focus();
+}
+
+void Fl_Flat_Button::draw()
+{
+  Fl_Color bg, hl;
+
+  bg = parent() ? parent()->color() : FL_BACKGROUND_COLOR;
+  fl_rectf(x(), y(), w(), h(), bg);
+
+  if (hover || value() || (Fl::pushed() == this)) {
+    if (dark_mode)
+      hl = fl_color_average(FL_WHITE, bg, (Fl::pushed() == this) ? 0.04 : 0.08);
+    else
+      hl = fl_color_average(FL_BLACK, bg, (Fl::pushed() == this) ? 0.08 : 0.05);
+    filled_round_rect(x(), y(), w(), h(), 4, hl);
+  }
+
+  draw_label(x() + 8, y(), w() - 16, h());
+}
+
+int Fl_Flat_Button::handle(int event)
+{
+  switch (event) {
+  case FL_ENTER:
+    hover = true;
+    redraw();
+    break;
+  case FL_LEAVE:
+    hover = false;
+    redraw();
+    break;
+  }
+
+  return Fl_Button::handle(event);
+}
+
+#include <FL/Fl_Group.H>
+
+void theme_clear_button_focus(Fl_Group* group)
+{
+  for (int i = 0; i < group->children(); i++) {
+    Fl_Widget* child = group->child(i);
+    if (dynamic_cast<Fl_Button*>(child))
+      child->clear_visible_focus();
+    if (child->as_group())
+      theme_clear_button_focus(child->as_group());
+  }
+}
+
+/* Symbol icons ("?", "!", "i" and "lock") as a label type */
+
+#include <FL/fl_ask.H>
+
+#define THEME_SYMBOL_LABEL ((Fl_Labeltype)(FL_FREE_LABELTYPE + 3))
+
+static void draw_padlock(int x, int y, int w, int h, Fl_Color c)
+{
+  int s, bx, by, bw, bh, sw;
+
+  s = std::min(w, h);
+  x += (w - s) / 2;
+  y += (h - s) / 2;
+
+  // Shackle
+  sw = std::max(2, s / 10);
+  fl_color(c);
+  fl_line_style(FL_SOLID | FL_CAP_ROUND, sw);
+  fl_arc(x + (int)(s*0.28), y + (int)(s*0.10), (int)(s*0.44), (int)(s*0.44),
+         0.0, 180.0);
+  fl_line(x + (int)(s*0.28), y + (int)(s*0.32),
+          x + (int)(s*0.28), y + (int)(s*0.46));
+  fl_line(x + (int)(s*0.72), y + (int)(s*0.32),
+          x + (int)(s*0.72), y + (int)(s*0.46));
+  fl_line_style(0);
+
+  // Body
+  bx = x + (int)(s*0.16);
+  by = y + (int)(s*0.44);
+  bw = (int)(s*0.68);
+  bh = (int)(s*0.48);
+  filled_round_rect(bx, by, bw, bh, std::max(2, s/12), c);
+
+  // Key hole
+  fl_color(FL_BACKGROUND_COLOR);
+  fl_pie(bx + bw/2 - s/14, by + bh/3 - s/14, s/7, s/7, 0.0, 360.0);
+  fl_rectf(bx + bw/2 - s/40 - 1, by + bh/3, s/20 + 2, bh/3);
+}
+
+static void symbol_label_draw(const Fl_Label* o, int X, int Y, int W,
+                              int H, Fl_Align)
+{
+  const char* sym;
+  Fl_Color bg;
+  int s, cx, cy;
+
+  sym = o->value ? o->value : "";
+
+  if (strcmp(sym, "lock") == 0) {
+    draw_padlock(X, Y, W, H, FL_SELECTION_COLOR);
+    return;
+  }
+
+  // Warnings/errors get a warm colour, everything else the accent
+  if (strcmp(sym, "!") == 0)
+    bg = fl_rgb_color(234, 162, 33);
+  else
+    bg = FL_SELECTION_COLOR;
+
+  s = std::min(W, H) - 4;
+  cx = X + (W - s) / 2;
+  cy = Y + (H - s) / 2;
+
+  fl_color(bg);
+  fl_pie(cx, cy, s, s, 0.0, 360.0);
+
+  fl_color(FL_WHITE);
+  fl_font(FL_HELVETICA_BOLD, s * 2 / 3);
+  fl_draw(sym, cx, cy, s, s, FL_ALIGN_CENTER);
+}
+
+static void symbol_label_measure(const Fl_Label*, int& W, int& H)
+{
+  W = H = 0;
+}
+
+void theme_init_symbols()
+{
+  Fl_Widget* icon;
+
+  Fl::set_labeltype(THEME_SYMBOL_LABEL, symbol_label_draw,
+                    symbol_label_measure);
+
+  // Restyle the icon of the standard message boxes
+  icon = fl_message_icon();
+  icon->box(FL_NO_BOX);
+  icon->labeltype(THEME_SYMBOL_LABEL);
+}
+
+void theme_make_symbol(Fl_Widget* w, const char* symbol)
+{
+  w->box(FL_NO_BOX);
+  w->labeltype(THEME_SYMBOL_LABEL);
+  w->label(symbol);
 }

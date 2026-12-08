@@ -48,6 +48,7 @@
 #include <network/TcpSocket.h>
 
 #include "fltk/layout.h"
+#include "fltk/theme.h"
 #include "fltk/util.h"
 #include "fltk/Fl_Suggestion_Input.h"
 #include "ServerDialog.h"
@@ -60,68 +61,180 @@ static core::LogWriter vlog("ServerDialog");
 
 const char* SERVER_HISTORY="tigervnc.history";
 
+// Layout of the (modernised) connection dialog
+static const int DLG_WIDTH      = 600;
+static const int DLG_MARGIN     = 24;
+static const int DLG_INPUT_H    = 34;
+static const int DLG_RECENT_H   = 32;
+static const int DLG_MAX_RECENT = 5;
+static const int DLG_FOOTER_H   = 64;
+
 ServerDialog::ServerDialog()
-  : Fl_Window(450, 0, "TigerVNC")
+  : Fl_Window(DLG_WIDTH, 0, "TigerVNC")
 {
-  int x, y, x2;
+  int x, y, x2, bw;
   Fl_Button *button;
-  Fl_Box *divider;
+  Fl_Box *box;
 
-  x = OUTER_MARGIN;
-  y = OUTER_MARGIN;
+  x = DLG_MARGIN;
+  y = DLG_MARGIN;
 
-  serverName = new Fl_Suggestion_Input(
-    LBLLEFT(x, y, w() - OUTER_MARGIN*2, INPUT_HEIGHT, _("VNC server:")), {}
-  );
+  // Header
+
+  box = new Fl_Box(x, y, w() - DLG_MARGIN*2, 28, _("Connect to a computer"));
+  box->labelsize(20);
+  box->labelfont(FL_HELVETICA_BOLD);
+  box->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
+  y += 28 + 4;
+
+  box = new Fl_Box(x, y, w() - DLG_MARGIN*2, 20,
+                   _("Enter the address of a VNC server, e.g. 192.168.1.20 or my-mac.local"));
+  box->labelsize(12);
+  box->labelcolor(fl_color_average(FL_FOREGROUND_COLOR, FL_BACKGROUND_COLOR, 0.6));
+  box->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
+  y += 20 + 14;
+
+  // Address
+
+  serverName = new Fl_Suggestion_Input(x, y, w() - DLG_MARGIN*2,
+                                       DLG_INPUT_H, nullptr, {});
   serverName->call_on_remove(onServerHistoryRemove, this);
   serverName->call_to_normalize(serverHistoryNormalize);
+  y += DLG_INPUT_H + 20;
 
-  y += INPUT_HEIGHT + INNER_MARGIN;
+  // Recent connections (filled in by layoutDialog())
 
-  x2 = x;
+  recentLabel = new Fl_Box(x, y, w() - DLG_MARGIN*2, 18, _("Recent"));
+  recentLabel->labelsize(12);
+  recentLabel->labelfont(FL_HELVETICA_BOLD);
+  recentLabel->labelcolor(fl_color_average(FL_FOREGROUND_COLOR, FL_BACKGROUND_COLOR, 0.6));
+  recentLabel->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
 
-  button = new Fl_Button(x2, y, BUTTON_WIDTH, BUTTON_HEIGHT, _("Options..."));
-  button->callback(this->handleOptions, this);
-  x2 += BUTTON_WIDTH + INNER_MARGIN;
+  recentGroup = new Fl_Group(x - 8, y, w() - DLG_MARGIN*2 + 16, 0);
+  recentGroup->end();
 
-  button = new Fl_Button(x2, y, BUTTON_WIDTH, BUTTON_HEIGHT, _("Load..."));
-  button->callback(this->handleLoad, this);
-  x2 += BUTTON_WIDTH + INNER_MARGIN;
+  // Footer: a slightly different shade, like Windows 11 dialogs
 
-  button = new Fl_Button(x2, y, BUTTON_WIDTH, BUTTON_HEIGHT, _("Save as..."));
-  button->callback(this->handleSaveAs, this);
-  x2 += BUTTON_WIDTH + INNER_MARGIN;
+  footer = new Fl_Group(0, 0, w(), DLG_FOOTER_H);
+  footer->box(FL_FLAT_BOX);
+  footer->color(theme_is_dark() ?
+                fl_color_average(FL_BLACK, FL_BACKGROUND_COLOR, 0.25) :
+                fl_color_average(FL_BLACK, FL_BACKGROUND_COLOR, 0.04));
 
-  y += BUTTON_HEIGHT + INNER_MARGIN;
+  x2 = DLG_MARGIN - 8;
+  y = (DLG_FOOTER_H - BUTTON_HEIGHT) / 2;
 
-  divider = new Fl_Box(0, y, w(), 2);
-  divider->box(FL_THIN_DOWN_FRAME);
+  const struct {
+    const char* label;
+    Fl_Callback* cb;
+  } links[] = {
+    { _("Options"), handleOptions },
+    { _("Load..."), handleLoad },
+    { _("Save as..."), handleSaveAs },
+    { _("About"), handleAbout },
+  };
 
-  y += divider->h() + INNER_MARGIN;
+  for (const auto& link : links) {
+    int lw, lh;
 
-  // Symmetric margin around bottom button bar
-  y += OUTER_MARGIN - INNER_MARGIN;
+    lw = lh = 0;
+    fl_font(FL_HELVETICA, FL_NORMAL_SIZE);
+    fl_measure(link.label, lw, lh, 0);
+    bw = lw + 18;
 
-  button = new Fl_Button(x, y, BUTTON_WIDTH, BUTTON_HEIGHT, _("About..."));
-  button->callback(this->handleAbout, this);
+    button = new Fl_Flat_Button(x2, y, bw, BUTTON_HEIGHT, link.label);
+    button->callback(link.cb, this);
+    x2 += bw + 2;
+  }
 
-  x2 = w() - OUTER_MARGIN - BUTTON_WIDTH*2 - INNER_MARGIN*1;
+  bw = 100;
+  x2 = w() - DLG_MARGIN - bw*2 - 8;
 
-  button = new Fl_Button(x2, y, BUTTON_WIDTH, BUTTON_HEIGHT, _("Cancel"));
+  button = new Fl_Button(x2, y, bw, BUTTON_HEIGHT, _("Cancel"));
+  button->clear_visible_focus();
   button->callback(this->handleCancel, this);
-  x2 += BUTTON_WIDTH + INNER_MARGIN;
+  x2 += bw + 8;
 
-  button = new Fl_Return_Button(x2, y, BUTTON_WIDTH, BUTTON_HEIGHT, _("Connect"));
+  button = new Fl_Accent_Button(x2, y, bw, BUTTON_HEIGHT, _("Connect"));
+  button->clear_visible_focus();
   button->callback(this->handleConnect, this);
-  x2 += BUTTON_WIDTH + INNER_MARGIN;
 
-  y += BUTTON_HEIGHT + INNER_MARGIN;
+  footer->end();
 
   /* Needed for resize to work sanely */
   resizable(nullptr);
-  h(y-INNER_MARGIN+OUTER_MARGIN);
+
+  layoutDialog();
 
   callback(this->handleCancel, this);
+}
+
+
+void ServerDialog::layoutDialog()
+{
+  int y, count;
+
+  // Rebuild the list of recent servers
+
+  recentGroup->clear();
+  recentGroup->resizable(nullptr);
+  {
+    int n = std::min((int)serverHistory.size(), DLG_MAX_RECENT);
+    // Size the group first, resizing it later would move its children
+    recentGroup->resize(recentGroup->x(),
+                        recentLabel->y() + recentLabel->h() + 4,
+                        recentGroup->w(), n * DLG_RECENT_H);
+  }
+  recentGroup->begin();
+
+  y = recentLabel->y() + recentLabel->h() + 4;
+  count = 0;
+  for (const std::string& entry : serverHistory) {
+    Fl_Button* button;
+
+    if (count >= DLG_MAX_RECENT)
+      break;
+
+    button = new Fl_Flat_Button(recentGroup->x(), y, recentGroup->w(),
+                                DLG_RECENT_H);
+    button->copy_label(entry.c_str());
+    button->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
+    button->labelsize(14);
+    button->callback(handleRecent, this);
+
+    y += DLG_RECENT_H;
+    count++;
+  }
+
+  recentGroup->end();
+
+  if (count > 0) {
+    recentLabel->show();
+    y = recentGroup->y() + recentGroup->h() + 20;
+  } else {
+    recentLabel->hide();
+    y = recentLabel->y();
+  }
+
+  // Footer goes at the bottom
+
+  footer->position(0, y);
+  size(w(), y + footer->h());
+
+  redraw();
+}
+
+
+void ServerDialog::handleRecent(Fl_Widget* widget, void* data)
+{
+  ServerDialog *dialog = (ServerDialog*)data;
+
+  dialog->serverName->value(widget->label());
+  dialog->serverName->take_focus();
+
+  // Double click connects directly
+  if (Fl::event_clicks())
+    handleConnect(widget, data);
 }
 
 
@@ -136,8 +249,6 @@ void ServerDialog::run(const char* servername, char *newservername)
 
   dialog.serverName->value(servername);
 
-  dialog.show();
-
   try {
     dialog.loadServerHistory();
     dialog.serverName->set_suggestions(dialog.serverHistory);
@@ -146,6 +257,12 @@ void ServerDialog::run(const char* servername, char *newservername)
     fl_alert(_("Unable to load the server history:\n\n%s"),
              e.what());
   }
+
+  // Size the dialog for the recent servers before it is shown
+  dialog.layoutDialog();
+
+  dialog.show();
+  dialog.serverName->take_focus();
 
   while (dialog.shown()) Fl::wait();
 
@@ -465,6 +582,7 @@ void ServerDialog::onServerHistoryRemove(Fl_Widget*, std::string s, void* data)
   ServerDialog *dialog = (ServerDialog*)data;
   dialog->serverHistory.remove(s);
   dialog->saveServerHistory();
+  dialog->layoutDialog();
 }
 
 std::string ServerDialog::serverHistoryNormalize(const std::string s)

@@ -42,4 +42,94 @@
 
 void init_theme();
 
+#include <FL/Fl.H>
+#include <FL/Fl_Return_Button.H>
+
+// Default ("primary") dialog button: accent coloured and without the
+// old fashioned return arrow, but still triggered by Enter
+class Fl_Accent_Button : public Fl_Return_Button {
+public:
+  Fl_Accent_Button(int X, int Y, int W, int H, const char* L = nullptr)
+    : Fl_Return_Button(X, Y, W, H, L)
+  {
+    color(FL_SELECTION_COLOR);
+    selection_color(FL_SELECTION_COLOR);
+    labelcolor(FL_WHITE);
+  }
+
+protected:
+  void draw() override { Fl_Button::draw(); }
+};
+
+#include <FL/Fl_Check_Button.H>
+#include <FL/Fl_Round_Button.H>
+
+bool theme_is_dark();
+
+class Fl_Group;
+// No dotted focus rectangles on push buttons
+void theme_clear_button_focus(Fl_Group* group);
+
+class Fl_Widget;
+// Round "?", "!", "i" symbols (and "lock") instead of the old boxes
+void theme_init_symbols();
+void theme_make_symbol(Fl_Widget* w, const char* symbol);
+
+// Modern (Windows 11 style) check box / radio button indicators
+void theme_draw_check_indicator(int x, int y, int size, bool on, bool active);
+void theme_draw_radio_indicator(int x, int y, int size, bool on, bool active);
+// Same geometry as Fl_Light_Button so existing layouts stay intact
+#define THEME_TOGGLE_DRAW(radio)                                        \
+  void draw() override {                                                \
+    int W = labelsize() + 2;                                            \
+    int dx = Fl::box_dx(box()) + 1;                                     \
+    int dy = (h() - W) / 2;                                             \
+    if (box()) draw_box(box(), color());                                \
+    if (radio)                                                          \
+      theme_draw_radio_indicator(x() + dx, y() + dy, W, value(),        \
+                                 active_r());                           \
+    else                                                                \
+      theme_draw_check_indicator(x() + dx, y() + dy, W, value(),        \
+                                 active_r());                           \
+    draw_label(x() + W + 2 * dx + 2, y(), w() - W - 2 * dx - 2, h());   \
+  }
+
+class Fl_Theme_Check_Button : public Fl_Check_Button {
+public:
+  Fl_Theme_Check_Button(int X, int Y, int W, int H, const char* L = nullptr)
+    : Fl_Check_Button(X, Y, W, H, L) { clear_visible_focus(); }
+protected:
+  THEME_TOGGLE_DRAW(false)
+};
+
+class Fl_Theme_Round_Button : public Fl_Round_Button {
+public:
+  Fl_Theme_Round_Button(int X, int Y, int W, int H, const char* L = nullptr)
+    : Fl_Round_Button(X, Y, W, H, L) { clear_visible_focus(); }
+protected:
+  THEME_TOGGLE_DRAW(true)
+};
+
+// Sidebar entry: a rounded highlight with an accent bar when selected
+class Fl_Nav_Button : public Fl_Button {
+public:
+  Fl_Nav_Button(int X, int Y, int W, int H, const char* L = nullptr);
+protected:
+  void draw() override;
+  int handle(int event) override;
+private:
+  bool hover;
+};
+
+// Flat, borderless button that only shows a background on hover
+class Fl_Flat_Button : public Fl_Button {
+public:
+  Fl_Flat_Button(int X, int Y, int W, int H, const char* L = nullptr);
+protected:
+  void draw() override;
+  int handle(int event) override;
+private:
+  bool hover;
+};
+
 #endif

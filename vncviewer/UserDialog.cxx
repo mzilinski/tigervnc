@@ -43,20 +43,11 @@
 #include <rfb/obfuscate.h>
 
 #include "fltk/layout.h"
+#include "fltk/theme.h"
 #include "fltk/util.h"
 #include "i18n.h"
 #include "parameters.h"
 #include "UserDialog.h"
-
-/* xpm:s predate const, so they have invalid definitions */
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wwrite-strings"
-#include "../media/secure.xpm"
-#include "../media/insecure.xpm"
-#pragma GCC diagnostic pop
-
-static Fl_Pixmap secure_icon(secure);
-static Fl_Pixmap insecure_icon(insecure);
 
 std::string UserDialog::savedUsername;
 std::string UserDialog::savedPassword;
@@ -138,51 +129,57 @@ void UserDialog::getUserPasswd(bool secure_, std::string* user,
   }
 
   Fl_Window *win;
-  Fl_Box *banner;
+  Fl_Box *box;
   Fl_Input *username;
   Fl_Secret_Input *passwd;
-  Fl_Box *icon;
   Fl_Button *button;
   Fl_Check_Button *keepPasswdCheckbox;
+  Fl_Group *footer;
 
-  int x, y;
+  const int margin = 24;
+  const int iconSize = 44;
+  const int fieldH = 32;
+  const int footerH = 64;
 
-  win = new Fl_Window(410, 0, _("VNC authentication"));
+  int x, y, fw;
+
+  win = new Fl_Window(460, 0, _("VNC authentication"));
   win->callback(button_cb, 1);
 
-  banner = new Fl_Box(0, 0, win->w(), 20);
-  banner->align(FL_ALIGN_CENTER|FL_ALIGN_INSIDE|FL_ALIGN_IMAGE_NEXT_TO_TEXT);
-  banner->box(FL_FLAT_BOX);
-  if (secure_) {
-    banner->label(_("This connection is secure"));
-    banner->color(FL_GREEN);
-    banner->image(secure_icon);
-  } else {
-    banner->label(_("This connection is not secure"));
-    banner->color(FL_RED);
-    banner->image(insecure_icon);
-  }
+  // Header: padlock, title and connection security
 
-  x = OUTER_MARGIN;
-  y = banner->h() + OUTER_MARGIN;
+  box = new Fl_Box(margin, margin + 2, iconSize, iconSize);
+  theme_make_symbol(box, "lock");
 
-  /* Mimic a fl_ask() box */
-  icon = new Fl_Box(x, y, 50, 50, "?");
-  icon->box(FL_UP_BOX);
-  icon->labelfont(FL_TIMES_BOLD);
-  icon->labelsize(34);
-  icon->color(FL_WHITE);
-  icon->labelcolor(FL_BLUE);
+  x = margin + iconSize + 16;
+  fw = win->w() - x - margin;
+  y = margin;
 
-  x += icon->w() + INNER_MARGIN;
-  y += INNER_MARGIN;
+  box = new Fl_Box(x, y, fw, 26, _("Sign in"));
+  box->labelsize(20);
+  box->labelfont(FL_HELVETICA_BOLD);
+  box->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
+  y += 26 + 2;
+
+  box = new Fl_Box(x, y, fw, 20);
+  box->copy_label((std::string("●  ") +
+                   (secure_ ? _("This connection is secure") :
+                              _("This connection is not secure"))).c_str());
+  box->labelsize(13);
+  box->labelcolor(secure_ ? fl_rgb_color(108, 203, 95) :
+                            fl_rgb_color(234, 162, 33));
+  box->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
+  y += 20 + 20;
+
+  // Fields, with their labels above them
 
   if (user) {
-    y += INPUT_LABEL_OFFSET;
-    username = new Fl_Input(x, y, win->w()- x - OUTER_MARGIN,
-                            INPUT_HEIGHT, _("Username:"));
-    username->align(FL_ALIGN_LEFT | FL_ALIGN_TOP);
-    y += INPUT_HEIGHT + INNER_MARGIN;
+    box = new Fl_Box(x, y, fw, 18, _("Username"));
+    box->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
+    y += 18 + 4;
+    username = new Fl_Input(x, y, fw, fieldH);
+    username->textsize(14);
+    y += fieldH + 14;
   } else {
     /*
      * Compiler is not bright enough to understand that
@@ -191,44 +188,59 @@ void UserDialog::getUserPasswd(bool secure_, std::string* user,
     username = nullptr;
   }
 
-  y += INPUT_LABEL_OFFSET;
-  passwd = new Fl_Secret_Input(x, y, win->w()- x - OUTER_MARGIN,
-                               INPUT_HEIGHT, _("Password:"));
-  passwd->align(FL_ALIGN_LEFT | FL_ALIGN_TOP);
-  y += INPUT_HEIGHT + INNER_MARGIN;
+  box = new Fl_Box(x, y, fw, 18, _("Password"));
+  box->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
+  y += 18 + 4;
+  passwd = new Fl_Secret_Input(x, y, fw, fieldH);
+  passwd->textsize(14);
+  y += fieldH + 14;
 
   if (reconnectOnError) {
-    keepPasswdCheckbox = new Fl_Check_Button(LBLRIGHT(x, y,
+    keepPasswdCheckbox = new Fl_Theme_Check_Button(LBLRIGHT(x, y,
                                                       CHECK_MIN_WIDTH,
                                                       CHECK_HEIGHT,
                                                       _("Keep password for reconnect")));
-    y += CHECK_HEIGHT + INNER_MARGIN;
+    y += CHECK_HEIGHT + 10;
   } else {
     keepPasswdCheckbox = nullptr;
   }
 
-  x = win->w() - OUTER_MARGIN;
-  y += OUTER_MARGIN - INNER_MARGIN;
+  y += margin - 10;
 
-  x -= BUTTON_WIDTH;
-  button = new Fl_Return_Button(x, y, BUTTON_WIDTH,
-                                BUTTON_HEIGHT, fl_ok);
+  // Footer
+
+  footer = new Fl_Group(0, y, win->w(), footerH);
+  footer->box(FL_FLAT_BOX);
+  footer->color(theme_is_dark() ?
+                fl_color_average(FL_BLACK, FL_BACKGROUND_COLOR, 0.25) :
+                fl_color_average(FL_BLACK, FL_BACKGROUND_COLOR, 0.04));
+
+  x = win->w() - margin - 110;
+  button = new Fl_Accent_Button(x, y + (footerH - BUTTON_HEIGHT) / 2,
+                                110, BUTTON_HEIGHT, _("Sign in"));
+  button->clear_visible_focus();
   button->callback(button_cb, 0);
-  x -= INNER_MARGIN;
 
-  x -= BUTTON_WIDTH;
-  button = new Fl_Button(x, y, BUTTON_WIDTH, BUTTON_HEIGHT, fl_cancel);
+  x -= 110 + 8;
+  button = new Fl_Button(x, y + (footerH - BUTTON_HEIGHT) / 2,
+                         110, BUTTON_HEIGHT, fl_cancel);
+  button->clear_visible_focus();
   button->callback(button_cb, 1);
   button->shortcut(FL_Escape);
-  x -= INNER_MARGIN;
 
-  y += BUTTON_HEIGHT;
+  footer->end();
 
-  y += OUTER_MARGIN;
+  y += footerH;
 
   win->end();
 
   win->size(win->w(), y);
+
+  // Start typing straight away
+  if (username)
+    username->take_focus();
+  else
+    passwd->take_focus();
 
   win->set_modal();
 

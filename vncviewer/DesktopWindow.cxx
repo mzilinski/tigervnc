@@ -26,6 +26,7 @@
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
+#include <math.h>
 #include <time.h>
 #include <unistd.h>
 #include <sys/time.h>
@@ -39,6 +40,7 @@
 
 #include "DesktopWindow.h"
 #include "OptionsDialog.h"
+#include "InfoDialog.h"
 #include "i18n.h"
 #include "parameters.h"
 #include "vncviewer.h"
@@ -81,6 +83,11 @@ const time_t OVERLAY_REPEAT_TIMEOUT = 600;
 
 static core::LogWriter vlog("DesktopWindow");
 
+static double rounded_coverage(int x, int y, int rx, int ry, int rw,
+                               int rh, int r);
+static void blend_pixel(unsigned char* p, unsigned char r,
+                        unsigned char g, unsigned char b, double a);
+
 // Global due to http://www.fltk.org/str.php?L2177 and the similar
 // issue for Fl::event_dispatch.
 static std::set<DesktopWindow *> instances;
@@ -92,7 +99,8 @@ DesktopWindow::DesktopWindow(int w, int h, CConn* cc_)
     pendingRemoteResize(false), lastResize({0, 0}),
     keyboardGrabbed(false), mouseGrabbed(false), regrabOnFocus(false),
     statsLastUpdates(0), statsLastPixels(0), statsLastPosition(0),
-    statsGraph(nullptr)
+    statsGraph(nullptr), toolbarSurface(nullptr), toolbarAlpha(0),
+    toolbarVisible(false), toolbarHover(-2), toolbarPressed(-1)
 {
   Fl_Group* group;
 
@@ -171,10 +179,21 @@ DesktopWindow::DesktopWindow(int w, int h, CConn* cc_)
   }
   if ((w > sw) || (h > sh)) {
     vlog.info(_("Reducing window size to fit on current monitor"));
-    if (w > sw)
-      w = sw;
-    if (h > sh)
-      h = sh;
+#ifdef HAVE_SCALING
+    if (scaleToWindow) {
+      // Keep the aspect ratio so the scaled desktop fills the window,
+      // and leave room for the title bar
+      double s = std::min((double)sw / w, (double)(sh - 40) / h);
+      w = (int)lround(w * s);
+      h = (int)lround(h * s);
+    } else
+#endif
+    {
+      if (w > sw)
+        w = sw;
+      if (h > sh)
+        h = sh;
+    }
   }
 
 #ifdef __APPLE__
@@ -244,6 +263,10 @@ DesktopWindow::DesktopWindow(int w, int h, CConn* cc_)
     addOverlayTip(_("Press %sM to open the context menu"),
                   ShortcutHandler::modifierPrefix(modifierMask));
 
+  // Briefly show the session toolbar so it can be discovered
+  showToolbar(true);
+  Fl::add_timeout(3.0, handleToolbarHide, this);
+
   // By default we get a slight delay when we warp the pointer, something
   // we don't want or we'll get jerky movement
 #ifdef __APPLE__
@@ -267,6 +290,8 @@ DesktopWindow::~DesktopWindow()
   Fl::remove_timeout(handleFullscreenTimeout, this);
   Fl::remove_timeout(handleEdgeScroll, this);
   Fl::remove_timeout(handleStatsTimeout, this);
+  Fl::remove_timeout(handleToolbarAnim, this);
+  Fl::remove_timeout(handleToolbarHide, this);
   Fl::remove_timeout(updateOverlay, this);
   Fl::remove_idle(checkFocus, this);
 
@@ -279,6 +304,7 @@ DesktopWindow::~DesktopWindow()
   delete offscreen;
 
   delete statsGraph;
+  delete toolbarSurface;
 
   instances.erase(this);
 
@@ -363,7 +389,7 @@ void DesktopWindow::resizeFramebuffer(int new_w, int new_h)
 {
   bool maximized;
 
-  if ((new_w == viewport->w()) && (new_h == viewport->h()))
+  if ((new_w == viewport->fbWidth()) && (new_h == viewport->fbHeight()))
     return;
 
   maximized = false;
@@ -405,13 +431,40 @@ void DesktopWindow::resizeFramebuffer(int new_w, int new_h)
   // keep things that way for the new size, otherwise just keep things
   // like they are.
   if (!fullscreen_active() && !maximized) {
-    if ((w() == viewport->w()) && (h() == viewport->h()))
-      size(new_w, new_h);
+    if ((w() == viewport->fbWidth()) && (h() == viewport->fbHeight())) {
+      int ww, wh;
+
+      ww = new_w;
+      wh = new_h;
+
+#ifdef HAVE_SCALING
+      // Don't grow beyond the monitor when we can scale instead
+      if (scaleToWindow) {
+        int sx, sy, sw, sh;
+
+        Fl::screen_work_area(sx, sy, sw, sh, x(), y());
+        if ((ww > sw) || (wh > sh)) {
+          double s = std::min((double)sw / ww, (double)(sh - 40) / wh);
+          ww = (int)lround(ww * s);
+          wh = (int)lround(wh * s);
+        }
+      }
+#endif
+
+      size(ww, wh);
+    }
   }
 
-  viewport->size(new_w, new_h);
+  viewport->setFramebufferSize(new_w, new_h);
 
   repositionWidgets();
+}
+
+
+void DesktopWindow::updateScaling()
+{
+  repositionWidgets();
+  damage(FL_DAMAGE_ALL);
 }
 
 
@@ -441,12 +494,14 @@ void DesktopWindow::setCursorPos(const core::Point& pos)
     return;
   }
 #if defined(WIN32)
-  SetCursorPos(pos.x + x_root() + viewport->x(),
-               pos.y + y_root() + viewport->y());
+  core::Point wpos = viewport->fbToWidget(pos);
+  SetCursorPos(wpos.x + x_root() + viewport->x(),
+               wpos.y + y_root() + viewport->y());
 #elif defined(__APPLE__)
   CGPoint new_pos;
-  new_pos.x = pos.x + x_root() + viewport->x();
-  new_pos.y = pos.y + y_root() + viewport->y();
+  core::Point wpos = viewport->fbToWidget(pos);
+  new_pos.x = wpos.x + x_root() + viewport->x();
+  new_pos.y = wpos.y + y_root() + viewport->y();
   CGWarpMouseCursorPosition(new_pos);
 #else // Assume this is Xlib
   Window rootwindow = DefaultRootWindow(fl_display);
@@ -517,9 +572,9 @@ void DesktopWindow::draw()
   // Redraw background only on full redraws
   if (redraw) {
     if (offscreen)
-      offscreen->clear(40, 40, 40);
+      offscreen->clear(18, 18, 18);
     else
-      fl_rectf(0, 0, W, H, 40, 40, 40);
+      fl_rectf(0, 0, W, H, 18, 18, 18);
   }
 
   if (offscreen) {
@@ -609,6 +664,24 @@ void DesktopWindow::draw()
       else
         overlay.surface->blend(ox - X, oy - Y,
                                ox, oy, ow, oh, overlay.alpha);
+    }
+  }
+
+  // Session toolbar (if visible)
+  if (toolbarSurface && (toolbarAlpha > 0)) {
+    int tx, ty, tw, th;
+    int ox, oy, ow, oh;
+
+    toolbarRect(tx, ty, tw, th);
+    fl_clip_box(tx, ty, tw, th, ox, oy, ow, oh);
+
+    if ((ow != 0) && (oh != 0)) {
+      if (offscreen)
+        toolbarSurface->blend(offscreen, ox - tx, oy - ty,
+                              ox, oy, ow, oh, toolbarAlpha);
+      else
+        toolbarSurface->blend(ox - tx, oy - ty,
+                              ox, oy, ow, oh, toolbarAlpha);
     }
   }
 
@@ -768,8 +841,8 @@ void DesktopWindow::addOverlayError(const char* text, ...)
 
 void DesktopWindow::addOverlay(const char *text)
 {
-  const Fl_Fontsize fontsize = 16;
-  const int margin = 10;
+  const Fl_Fontsize fontsize = 15;
+  const int margin = 12;
 
   Fl_Image_Surface *surface;
 
@@ -815,25 +888,23 @@ void DesktopWindow::addOverlay(const char *text)
   Fl_Display_Device::display_device()->set_current();
 
   buffer = new unsigned char[w * h * 4];
+  memset(buffer, 0, w * h * 4);
   image = new Fl_RGB_Image(buffer, w, h, 4);
 
-  a = buffer;
-  for (x = 0;x < image->w() * image->h();x++) {
-    a[0] = a[1] = a[2] = 0x40;
-    a[3] = 0xcc;
-    a += 4;
-  }
-
+  // Rounded, slightly translucent pill with a faint outline
   a = buffer;
   b = (const unsigned char*)imageText->data()[0];
   for (y = 0;y < h;y++) {
     for (x = 0;x < w;x++) {
-      unsigned char alpha;
-      alpha = *b;
-      a[0] = (unsigned)a[0] * (255 - alpha) / 255 + alpha;
-      a[1] = (unsigned)a[1] * (255 - alpha) / 255 + alpha;
-      a[2] = (unsigned)a[2] * (255 - alpha) / 255 + alpha;
-      a[3] = 255 - (255 - a[3]) * (255 - alpha) / 255;
+      double cov, inner;
+
+      cov = rounded_coverage(x, y, 0, 0, w, h, 12);
+      if (cov > 0.0) {
+        blend_pixel(a, 70, 70, 70, cov * 0.94);
+        inner = rounded_coverage(x, y, 1, 1, w - 2, h - 2, 11);
+        blend_pixel(a, 32, 32, 32, inner * 0.94);
+        blend_pixel(a, 255, 255, 255, (*b / 255.0) * cov);
+      }
       a += 4;
       b += imageText->d();
     }
@@ -896,9 +967,18 @@ void DesktopWindow::updateOverlay(void *data)
 
 int DesktopWindow::handle(int event)
 {
+  int tb;
+
+  tb = handleToolbarEvent(event);
+  if (tb >= 0)
+    return tb;
+
   switch (event) {
   case FL_FULLSCREEN:
     fullScreen.setParam(fullscreen_active());
+
+    if (toolbarVisible)
+      renderToolbar();
 
     // Update scroll bars
     repositionWidgets();
@@ -1538,6 +1618,29 @@ void DesktopWindow::remoteResize()
 void DesktopWindow::repositionWidgets()
 {
   int new_x, new_y;
+  int new_w, new_h;
+
+  // Viewport size
+
+  new_w = viewport->fbWidth();
+  new_h = viewport->fbHeight();
+
+#ifdef HAVE_SCALING
+  if (scaleToWindow && (new_w > 0) && (new_h > 0)) {
+    double s;
+
+    // Fit the whole remote desktop inside the window, keeping the
+    // aspect ratio (letterboxing the rest)
+    s = std::min((double)w() / new_w, (double)h() / new_h);
+    new_w = std::max(1, (int)lround(new_w * s));
+    new_h = std::max(1, (int)lround(new_h * s));
+  }
+#endif
+
+  if ((new_w != viewport->w()) || (new_h != viewport->h())) {
+    viewport->size(new_w, new_h);
+    damage(FL_DAMAGE_ALL);
+  }
 
   // Viewport position
 
@@ -1637,6 +1740,8 @@ void DesktopWindow::handleOptions(void *data)
     self->fullscreen_on();
   else if (!fullScreen && self->fullscreen_active())
     self->fullscreen_off();
+
+  self->updateScaling();
 }
 
 void DesktopWindow::handleFullscreenTimeout(void *data)
@@ -1847,4 +1952,418 @@ void DesktopWindow::handleStatsTimeout(void *data)
                statsWidth, statsHeight);
 
   Fl::repeat_timeout(0.5, handleStatsTimeout, data);
+}
+
+
+/* Floating session toolbar */
+
+enum { TB_NAME = -1, TB_FULLSCREEN, TB_SCALE, TB_OPTIONS, TB_INFO,
+       TB_DISCONNECT };
+
+static const int TB_HEIGHT = 40;
+static const int TB_PAD_X = 14;
+static const int TB_GAP = 2;
+static const int TB_RADIUS = 12;
+static const int TB_TOP = 8;
+static const Fl_Fontsize TB_FONTSIZE = 14;
+
+// Anti-aliased coverage of a rounded rectangle at pixel (x, y)
+static double rounded_coverage(int x, int y, int rx, int ry, int rw,
+                               int rh, int r)
+{
+  double cx, cy, dx, dy, d;
+
+  if ((x < rx) || (y < ry) || (x >= rx + rw) || (y >= ry + rh))
+    return 0.0;
+
+  if (r > rh / 2)
+    r = rh / 2;
+
+  cx = x + 0.5;
+  cy = y + 0.5;
+
+  if (cx < rx + r)
+    dx = rx + r - cx;
+  else if (cx > rx + rw - r)
+    dx = cx - (rx + rw - r);
+  else
+    return 1.0;
+
+  if (cy < ry + r)
+    dy = ry + r - cy;
+  else if (cy > ry + rh - r)
+    dy = cy - (ry + rh - r);
+  else
+    return 1.0;
+
+  d = sqrt(dx*dx + dy*dy);
+  if (d <= r - 0.5)
+    return 1.0;
+  if (d >= r + 0.5)
+    return 0.0;
+  return r + 0.5 - d;
+}
+
+static void blend_pixel(unsigned char* p, unsigned char r,
+                        unsigned char g, unsigned char b, double a)
+{
+  // p is straight (non-premultiplied) RGBA
+  double pa, na;
+
+  if (a <= 0.0)
+    return;
+
+  pa = p[3] / 255.0;
+  na = a + pa * (1.0 - a);
+  if (na <= 0.0)
+    return;
+
+  p[0] = (unsigned char)((r * a + p[0] * pa * (1.0 - a)) / na + 0.5);
+  p[1] = (unsigned char)((g * a + p[1] * pa * (1.0 - a)) / na + 0.5);
+  p[2] = (unsigned char)((b * a + p[2] * pa * (1.0 - a)) / na + 0.5);
+  p[3] = (unsigned char)(na * 255.0 + 0.5);
+}
+
+void DesktopWindow::renderToolbar()
+{
+  int W, H, x;
+  Fl_Image_Surface *surface;
+  Fl_RGB_Image *mask, *image;
+  unsigned char *buffer;
+  unsigned char ar, ag, ab;
+  std::string name;
+
+  toolbarItems.clear();
+
+  name = cc->server.name();
+  if (name.size() > 32)
+    name = name.substr(0, 30) + "...";
+
+  toolbarItems.push_back({TB_NAME, name, 0, 0, false});
+  toolbarItems.push_back({TB_FULLSCREEN,
+                          fullscreen_active() ? _("Exit full screen") :
+                                                _("Full screen"),
+                          0, 0, false});
+#ifdef HAVE_SCALING
+  toolbarItems.push_back({TB_SCALE, _("Fit to window"), 0, 0,
+                          (bool)scaleToWindow});
+#endif
+  toolbarItems.push_back({TB_OPTIONS, _("Options"), 0, 0, false});
+  toolbarItems.push_back({TB_INFO, _("Info"), 0, 0, false});
+  toolbarItems.push_back({TB_DISCONNECT, _("Disconnect"), 0, 0, false});
+
+  // Layout
+
+  fl_font(FL_HELVETICA, TB_FONTSIZE);
+  x = 6;
+  for (ToolbarItem& item : toolbarItems) {
+    int tw, th;
+
+    tw = th = 0;
+    fl_measure(item.label.c_str(), tw, th, 0);
+    item.x = x;
+    item.w = tw + TB_PAD_X * 2;
+    x += item.w + TB_GAP;
+    // Extra room for the separator after the name
+    if (item.id == TB_NAME)
+      x += 8;
+  }
+  W = x - TB_GAP + 6;
+  H = TB_HEIGHT;
+
+  // Text mask
+
+#if !defined(WIN32) && !defined(__APPLE__)
+  if (!fl_gc)
+    fl_gc = XDefaultGC(fl_display, 0);
+#endif
+
+  surface = new Fl_Image_Surface(W, H);
+  surface->set_current();
+  fl_rectf(0, 0, W, H, 0, 0, 0);
+  fl_font(FL_HELVETICA, TB_FONTSIZE);
+  fl_color(FL_WHITE);
+  for (const ToolbarItem& item : toolbarItems)
+    fl_draw(item.label.c_str(), item.x, 0, item.w, H, FL_ALIGN_CENTER);
+  mask = surface->image();
+  delete surface;
+  Fl_Display_Device::display_device()->set_current();
+
+  Fl::get_color(FL_SELECTION_COLOR, ar, ag, ab);
+
+  // Compose the bar
+
+  buffer = new unsigned char[W * H * 4];
+  memset(buffer, 0, W * H * 4);
+
+  const unsigned char* m = (const unsigned char*)mask->data()[0];
+  const int mld = mask->ld() ? mask->ld() : mask->w() * mask->d();
+
+  for (int py = 0; py < H; py++) {
+    for (int px = 0; px < W; px++) {
+      unsigned char* p = buffer + (py * W + px) * 4;
+      double cov, inner;
+
+      // Background pill with a faint outline
+      cov = rounded_coverage(px, py, 0, 0, W, H, TB_RADIUS);
+      if (cov <= 0.0)
+        continue;
+      blend_pixel(p, 70, 70, 70, cov * 0.95);
+      inner = rounded_coverage(px, py, 1, 1, W - 2, H - 2, TB_RADIUS - 1);
+      blend_pixel(p, 32, 32, 32, inner * 0.95);
+
+      for (size_t n = 0; n < toolbarItems.size(); n++) {
+        const ToolbarItem& item = toolbarItems[n];
+        double c;
+
+        // Separator after the name
+        if ((item.id == TB_NAME) && (px == item.x + item.w + 4) &&
+            (py >= 11) && (py < H - 11))
+          blend_pixel(p, 90, 90, 90, 1.0);
+
+        if (item.id == TB_NAME)
+          continue;
+
+        // Hover / pressed highlight
+        if (((int)n == toolbarHover) || ((int)n == toolbarPressed)) {
+          c = rounded_coverage(px, py, item.x, 5, item.w, H - 10, 7);
+          if (item.id == TB_DISCONNECT)
+            blend_pixel(p, 196, 43, 28, c);
+          else
+            blend_pixel(p, 255, 255, 255,
+                        c * (((int)n == toolbarPressed) ? 0.08 : 0.12));
+        }
+
+        // Accent marker under toggled entries
+        if (item.toggled) {
+          c = rounded_coverage(px, py, item.x + item.w/2 - 8, H - 8,
+                               16, 3, 1);
+          blend_pixel(p, ar, ag, ab, c);
+        }
+      }
+
+      // Text
+      {
+        double t;
+        unsigned char tc;
+
+        t = m[py * mld + px * mask->d()] / 255.0;
+        if (t <= 0.0)
+          continue;
+
+        tc = 255;
+        if ((px >= toolbarItems[0].x) &&
+            (px < toolbarItems[0].x + toolbarItems[0].w))
+          tc = 170;
+        blend_pixel(p, tc, tc, tc, t * cov);
+      }
+    }
+  }
+
+  delete mask;
+
+  image = new Fl_RGB_Image(buffer, W, H, 4);
+  delete toolbarSurface;
+  toolbarSurface = new Surface(image);
+  delete image;
+  delete [] buffer;
+}
+
+void DesktopWindow::toolbarRect(int &tx, int &ty, int &tw, int &th)
+{
+  if (!toolbarSurface) {
+    tx = ty = tw = th = 0;
+    return;
+  }
+
+  tw = toolbarSurface->width();
+  th = toolbarSurface->height();
+  tx = (w() - (vscroll->visible() ? vscroll->w() : 0) - tw) / 2;
+  ty = TB_TOP;
+}
+
+int DesktopWindow::toolbarItemAt(int ex, int ey)
+{
+  int tx, ty, tw, th;
+
+  toolbarRect(tx, ty, tw, th);
+  if ((ex < tx) || (ey < ty) || (ex >= tx + tw) || (ey >= ty + th))
+    return -2;
+
+  for (size_t n = 0; n < toolbarItems.size(); n++) {
+    if (toolbarItems[n].id == TB_NAME)
+      continue;
+    if ((ex >= tx + toolbarItems[n].x) &&
+        (ex < tx + toolbarItems[n].x + toolbarItems[n].w))
+      return n;
+  }
+
+  return -1;
+}
+
+void DesktopWindow::showToolbar(bool show)
+{
+  Fl::remove_timeout(handleToolbarHide, this);
+
+  if (show == toolbarVisible)
+    return;
+
+  toolbarVisible = show;
+
+  if (show) {
+    toolbarHover = -2;
+    toolbarPressed = -1;
+    renderToolbar();
+  }
+
+  if (!Fl::has_timeout(handleToolbarAnim, this))
+    Fl::add_timeout(0, handleToolbarAnim, this);
+}
+
+void DesktopWindow::handleToolbarAnim(void *data)
+{
+  DesktopWindow *self = (DesktopWindow*)data;
+  int target;
+
+  target = self->toolbarVisible ? 255 : 0;
+
+  if (self->toolbarAlpha < target)
+    self->toolbarAlpha = std::min(target, self->toolbarAlpha + 40);
+  else if (self->toolbarAlpha > target)
+    self->toolbarAlpha = std::max(target, self->toolbarAlpha - 30);
+
+  self->damage(FL_DAMAGE_USER1);
+
+  if (self->toolbarAlpha != target)
+    Fl::repeat_timeout(1.0/60, handleToolbarAnim, self);
+}
+
+void DesktopWindow::handleToolbarHide(void *data)
+{
+  DesktopWindow *self = (DesktopWindow*)data;
+
+  self->showToolbar(false);
+}
+
+void DesktopWindow::toolbarAction(int id)
+{
+  switch (id) {
+  case TB_FULLSCREEN:
+    if (fullscreen_active()) {
+      fullScreen.setParam(false);
+      fullscreen_off();
+    } else {
+      fullScreen.setParam(true);
+      fullscreen_on();
+    }
+    break;
+  case TB_SCALE:
+    scaleToWindow.setParam(!scaleToWindow);
+    updateScaling();
+    break;
+  case TB_OPTIONS:
+    OptionsDialog::showDialog();
+    break;
+  case TB_INFO:
+    show_info_dialog(_("VNC connection info"), cc->server.name(),
+                     _("Connection details"), cc->connectionInfoRows(),
+                     nullptr, true);
+    break;
+  case TB_DISCONNECT:
+    disconnect();
+    return;
+  }
+
+  // Labels/toggles may have changed
+  if (toolbarVisible) {
+    renderToolbar();
+    damage(FL_DAMAGE_USER1);
+  }
+}
+
+// Returns -1 if the event should get normal processing, otherwise the
+// value handle() should return
+int DesktopWindow::handleToolbarEvent(int event)
+{
+  int ex, ey, item;
+
+  switch (event) {
+  case FL_MOVE:
+  case FL_DRAG:
+  case FL_PUSH:
+  case FL_RELEASE:
+  case FL_MOUSEWHEEL:
+    break;
+  case FL_LEAVE:
+    if (toolbarVisible && (toolbarPressed < 0) &&
+        !Fl::has_timeout(handleToolbarHide, this))
+      Fl::add_timeout(1.0, handleToolbarHide, this);
+    return -1;
+  default:
+    return -1;
+  }
+
+  ex = Fl::event_x();
+  ey = Fl::event_y();
+
+  // Touching the top edge reveals the toolbar
+  if ((event == FL_MOVE) && (ey <= 2) && !toolbarVisible)
+    showToolbar(true);
+
+  // A click that started on the toolbar stays with it
+  if (toolbarPressed >= 0) {
+    if (event == FL_RELEASE) {
+      int pressed = toolbarPressed;
+
+      toolbarPressed = -1;
+      item = toolbarItemAt(ex, ey);
+      renderToolbar();
+      damage(FL_DAMAGE_USER1);
+      if (item == pressed)
+        toolbarAction(toolbarItems[pressed].id);
+    }
+    return 1;
+  }
+
+  item = toolbarVisible ? toolbarItemAt(ex, ey) : -2;
+
+  if (item >= -1) {
+    // Pointer is over the toolbar
+    Fl::remove_timeout(handleToolbarHide, this);
+
+    if (item != toolbarHover) {
+      if (toolbarHover == -2)
+        cursor(FL_CURSOR_DEFAULT);
+      toolbarHover = item;
+      renderToolbar();
+      damage(FL_DAMAGE_USER1);
+    }
+    cursor(FL_CURSOR_DEFAULT);
+
+    if ((event == FL_PUSH) && (item >= 0) &&
+        (Fl::event_button() == FL_LEFT_MOUSE)) {
+      toolbarPressed = item;
+      renderToolbar();
+      damage(FL_DAMAGE_USER1);
+    }
+
+    return 1;
+  }
+
+  if (toolbarVisible) {
+    if (toolbarHover != -2) {
+      // Just left the toolbar
+      toolbarHover = -2;
+      renderToolbar();
+      damage(FL_DAMAGE_USER1);
+      viewport->showCursor();
+    }
+
+    // Hide once the pointer has moved well away from it
+    if ((ey > TB_TOP + TB_HEIGHT + 40) &&
+        !Fl::has_timeout(handleToolbarHide, this))
+      Fl::add_timeout(0.6, handleToolbarHide, this);
+  }
+
+  return -1;
 }

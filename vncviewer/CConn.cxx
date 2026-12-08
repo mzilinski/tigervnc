@@ -227,6 +227,34 @@ std::string CConn::connectionInfo()
   return infoText;
 }
 
+std::vector<std::pair<std::string, std::string> > CConn::connectionInfoRows()
+{
+  std::vector<std::pair<std::string, std::string> > rows;
+  char pfStr[100];
+
+  rows.push_back({_("Address"),
+                  core::format("%s:%d", serverHost.c_str(), serverPort)});
+  rows.push_back({_("Resolution"),
+                  core::format("%d × %d", server.width(), server.height())});
+
+  server.pf().print(pfStr, 100);
+  rows.push_back({_("Pixel format"), pfStr});
+
+  rows.push_back({_("Encoding"),
+                  core::format(_("%s (requested: %s)"),
+                               rfb::encodingName(lastServerEncoding),
+                               rfb::encodingName(getPreferredEncoding()))});
+  rows.push_back({_("Line speed"),
+                  core::format("%d kbit/s", (int)(bpsEstimate / 1000))});
+  rows.push_back({_("Protocol"),
+                  core::format("RFB %d.%d", server.majorVersion,
+                               server.minorVersion)});
+  rows.push_back({_("Security"),
+                  rfb::secTypeName(csecurity->getType())});
+
+  return rows;
+}
+
 unsigned CConn::getUpdateCount()
 {
   return updateCount;

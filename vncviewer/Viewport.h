@@ -52,10 +52,26 @@ public:
   // New image for the locally rendered cursor
   void setCursor();
 
+  // Show the currently set (or system) cursor
+  void showCursor();
+
   // Change client LED state
   void setLEDState(unsigned int state);
 
   void draw(Surface* dst);
+
+  // Size of the remote framebuffer (which differs from the widget
+  // size when scaling is active)
+  int fbWidth() const;
+  int fbHeight() const;
+  void setFramebufferSize(int w, int h);
+
+  // Current scale factor between framebuffer and widget
+  double scale() const { return scaleFactor; }
+
+  // Convert between framebuffer and widget local coordinates
+  core::Point fbToWidget(const core::Point& p) const;
+  core::Point widgetToFb(const core::Point& p) const;
 
   // Clipboard events
   void handleClipboardRequest();
@@ -77,8 +93,6 @@ protected:
 private:
   bool hasFocus();
 
-  // Show the currently set (or system) cursor
-  void showCursor();
 
   static void handleClipboardChange(int source, void *data);
 
@@ -100,6 +114,11 @@ private:
 
   void pushLEDState();
 
+  void updateScale();
+  void scaledRects(int X, int Y, int W, int H,
+                   int& sx, int& sy, int& sw, int& sh,
+                   int& dx, int& dy, int& dw, int& dh);
+
   void initContextMenu();
   void popupContextMenu();
 
@@ -109,6 +128,8 @@ private:
   CConn* cc;
 
   PlatformPixelBuffer* frameBuffer;
+
+  double scaleFactor;
 
   core::Point lastPointerPos;
   uint16_t lastButtonMask;
@@ -132,6 +153,7 @@ private:
 
   Fl_RGB_Image *cursor;
   core::Point cursorHotspot;
+  double cursorScale;
   bool cursorIsBlank;
 };
 

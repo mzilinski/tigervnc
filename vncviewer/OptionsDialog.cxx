@@ -43,6 +43,7 @@
 #include "parameters.h"
 
 #include "fltk/layout.h"
+#include "fltk/theme.h"
 #include "fltk/util.h"
 #include "fltk/Fl_Monitor_Arrangement.h"
 #include "fltk/Fl_Navigation.h"
@@ -98,6 +99,18 @@ OptionsDialog::OptionsDialog()
 
   navigation->end();
 
+  // Footer band behind the buttons, like Windows 11 dialogs
+  {
+    Fl_Box* footer;
+
+    footer = new Fl_Box(0, h() - OUTER_MARGIN*2 - BUTTON_HEIGHT,
+                        w(), OUTER_MARGIN*2 + BUTTON_HEIGHT);
+    footer->box(FL_FLAT_BOX);
+    footer->color(theme_is_dark() ?
+                  fl_color_average(FL_BLACK, FL_BACKGROUND_COLOR, 0.25) :
+                  fl_color_average(FL_BLACK, FL_BACKGROUND_COLOR, 0.04));
+  }
+
   x = w() - BUTTON_WIDTH * 2 - INNER_MARGIN - OUTER_MARGIN;
   y = h() - BUTTON_HEIGHT - OUTER_MARGIN;
 
@@ -106,10 +119,12 @@ OptionsDialog::OptionsDialog()
 
   x += BUTTON_WIDTH + INNER_MARGIN;
 
-  button = new Fl_Return_Button(x, y, BUTTON_WIDTH, BUTTON_HEIGHT, _("OK"));
+  button = new Fl_Accent_Button(x, y, BUTTON_WIDTH, BUTTON_HEIGHT, _("OK"));
   button->callback(this->handleOK, this);
 
   callback(this->handleCancel, this);
+
+  theme_clear_button_focus(this);
 
   set_modal();
 
@@ -350,6 +365,9 @@ void OptionsDialog::loadOptions(void)
   }
 
   monitorArrangement->value(fullScreenSelectedMonitors.getMonitors());
+#ifdef HAVE_SCALING
+  scaleCheckbox->value(scaleToWindow);
+#endif
 
   handleFullScreenMode(selectedMonitorsButton, this);
 
@@ -507,6 +525,9 @@ void OptionsDialog::storeOptions(void)
   }
 
   fullScreenSelectedMonitors.setMonitors(monitorArrangement->value());
+#ifdef HAVE_SCALING
+  scaleToWindow.setParam(scaleCheckbox->value());
+#endif
 
   /* Misc. */
   shared.setParam(sharedCheckbox->value());
@@ -543,14 +564,14 @@ void OptionsDialog::createCompressionPage(int tx, int ty, int tw, int th)
 
   /* Checkboxes */
 
-  autoselectCheckbox = new Fl_Check_Button(LBLRIGHT(tx, ty,
+  autoselectCheckbox = new Fl_Theme_Check_Button(LBLRIGHT(tx, ty,
                                                      CHECK_MIN_WIDTH,
                                                      CHECK_HEIGHT,
                                                      _("Auto select")));
   autoselectCheckbox->callback(handleAutoselect, this);
   ty += CHECK_HEIGHT + INNER_MARGIN;
 
-  jpegCheckbox = new Fl_Check_Button(LBLRIGHT(tx, ty,
+  jpegCheckbox = new Fl_Theme_Check_Button(LBLRIGHT(tx, ty,
                                               CHECK_MIN_WIDTH,
                                               CHECK_HEIGHT,
                                               _("Allow JPEG compression")));
@@ -572,28 +593,28 @@ void OptionsDialog::createCompressionPage(int tx, int ty, int tw, int th)
     tx += INDENT;
     ty += TIGHT_MARGIN;
 
-    tightButton = new Fl_Round_Button(LBLRIGHT(tx, ty,
+    tightButton = new Fl_Theme_Round_Button(LBLRIGHT(tx, ty,
                                                RADIO_MIN_WIDTH,
                                                RADIO_HEIGHT,
                                                "Tight"));
     tightButton->type(FL_RADIO_BUTTON);
     ty += RADIO_HEIGHT + TIGHT_MARGIN;
 
-    jpegButton = new Fl_Round_Button(LBLRIGHT(tx, ty,
+    jpegButton = new Fl_Theme_Round_Button(LBLRIGHT(tx, ty,
                                               RADIO_MIN_WIDTH,
                                               RADIO_HEIGHT,
                                               "JPEG"));
     jpegButton->type(FL_RADIO_BUTTON);
     ty += RADIO_HEIGHT + TIGHT_MARGIN;
 
-    zrleButton = new Fl_Round_Button(LBLRIGHT(tx, ty,
+    zrleButton = new Fl_Theme_Round_Button(LBLRIGHT(tx, ty,
                                               RADIO_MIN_WIDTH,
                                               RADIO_HEIGHT,
                                               "ZRLE"));
     zrleButton->type(FL_RADIO_BUTTON);
     ty += RADIO_HEIGHT + TIGHT_MARGIN;
 
-    hextileButton = new Fl_Round_Button(LBLRIGHT(tx, ty,
+    hextileButton = new Fl_Theme_Round_Button(LBLRIGHT(tx, ty,
                                                  RADIO_MIN_WIDTH,
                                                  RADIO_HEIGHT,
                                                  "Hextile"));
@@ -601,7 +622,7 @@ void OptionsDialog::createCompressionPage(int tx, int ty, int tw, int th)
     ty += RADIO_HEIGHT + TIGHT_MARGIN;
 
 #ifdef HAVE_H264
-    h264Button = new Fl_Round_Button(LBLRIGHT(tx, ty,
+    h264Button = new Fl_Theme_Round_Button(LBLRIGHT(tx, ty,
                                              RADIO_MIN_WIDTH,
                                              RADIO_HEIGHT,
                                              "H.264"));
@@ -609,7 +630,7 @@ void OptionsDialog::createCompressionPage(int tx, int ty, int tw, int th)
     ty += RADIO_HEIGHT + TIGHT_MARGIN;
 #endif
 
-    rawButton = new Fl_Round_Button(LBLRIGHT(tx, ty,
+    rawButton = new Fl_Theme_Round_Button(LBLRIGHT(tx, ty,
                                              RADIO_MIN_WIDTH,
                                              RADIO_HEIGHT,
                                              "Raw"));
@@ -640,28 +661,28 @@ void OptionsDialog::createCompressionPage(int tx, int ty, int tw, int th)
     tx += INDENT;
     ty += TIGHT_MARGIN;
 
-    fullcolorCheckbox = new Fl_Round_Button(LBLRIGHT(tx, ty,
+    fullcolorCheckbox = new Fl_Theme_Round_Button(LBLRIGHT(tx, ty,
                                                      RADIO_MIN_WIDTH,
                                                      RADIO_HEIGHT,
                                                      _("Full")));
     fullcolorCheckbox->type(FL_RADIO_BUTTON);
     ty += RADIO_HEIGHT + TIGHT_MARGIN;
 
-    mediumcolorCheckbox = new Fl_Round_Button(LBLRIGHT(tx, ty,
+    mediumcolorCheckbox = new Fl_Theme_Round_Button(LBLRIGHT(tx, ty,
                                                        RADIO_MIN_WIDTH,
                                                        RADIO_HEIGHT,
                                                        _("Medium")));
     mediumcolorCheckbox->type(FL_RADIO_BUTTON);
     ty += RADIO_HEIGHT + TIGHT_MARGIN;
 
-    lowcolorCheckbox = new Fl_Round_Button(LBLRIGHT(tx, ty,
+    lowcolorCheckbox = new Fl_Theme_Round_Button(LBLRIGHT(tx, ty,
                                                     RADIO_MIN_WIDTH,
                                                     RADIO_HEIGHT,
                                                     _("Low")));
     lowcolorCheckbox->type(FL_RADIO_BUTTON);
     ty += RADIO_HEIGHT + TIGHT_MARGIN;
 
-    verylowcolorCheckbox = new Fl_Round_Button(LBLRIGHT(tx, ty,
+    verylowcolorCheckbox = new Fl_Theme_Round_Button(LBLRIGHT(tx, ty,
                                                         RADIO_MIN_WIDTH,
                                                         RADIO_HEIGHT,
                                                         _("Very low")));
@@ -683,7 +704,7 @@ void OptionsDialog::createCompressionPage(int tx, int ty, int tw, int th)
   ty = (col1_ty > col2_ty ? col1_ty : col2_ty) + INNER_MARGIN;
 
   /* Compression */
-  compressionCheckbox = new Fl_Check_Button(LBLRIGHT_B(tx, ty,
+  compressionCheckbox = new Fl_Theme_Check_Button(LBLRIGHT_B(tx, ty,
                                                        CHECK_MIN_WIDTH,
                                                        CHECK_HEIGHT,
                                                        _("Custom compression level")));
@@ -776,20 +797,20 @@ void OptionsDialog::createSecurityPage(int tx, int ty, int tw, int th)
     tx += INDENT;
     ty += TIGHT_MARGIN;
 
-    encNoneCheckbox = new Fl_Check_Button(LBLRIGHT(tx, ty,
+    encNoneCheckbox = new Fl_Theme_Check_Button(LBLRIGHT(tx, ty,
                                                    CHECK_MIN_WIDTH,
                                                    CHECK_HEIGHT,
                                                    _("None")));
     ty += CHECK_HEIGHT + TIGHT_MARGIN;
 
 #ifdef HAVE_GNUTLS
-    encTLSCheckbox = new Fl_Check_Button(LBLRIGHT(tx, ty,
+    encTLSCheckbox = new Fl_Theme_Check_Button(LBLRIGHT(tx, ty,
                                                   CHECK_MIN_WIDTH,
                                                   CHECK_HEIGHT,
                                                   _("TLS with anonymous certificates")));
     ty += CHECK_HEIGHT + TIGHT_MARGIN;
 
-    encX509Checkbox = new Fl_Check_Button(LBLRIGHT(tx, ty,
+    encX509Checkbox = new Fl_Theme_Check_Button(LBLRIGHT(tx, ty,
                                                    CHECK_MIN_WIDTH,
                                                    CHECK_HEIGHT,
                                                    _("TLS with X509 certificates")));
@@ -811,7 +832,7 @@ void OptionsDialog::createSecurityPage(int tx, int ty, int tw, int th)
     ty += INPUT_HEIGHT + TIGHT_MARGIN;
 #endif
 #ifdef HAVE_NETTLE
-    encRSAAESCheckbox = new Fl_Check_Button(LBLRIGHT(tx, ty,
+    encRSAAESCheckbox = new Fl_Theme_Check_Button(LBLRIGHT(tx, ty,
                                                      CHECK_MIN_WIDTH,
                                                      CHECK_HEIGHT,
                                                      "RSA-AES"));
@@ -843,19 +864,19 @@ void OptionsDialog::createSecurityPage(int tx, int ty, int tw, int th)
     tx += INDENT;
     ty += TIGHT_MARGIN;
 
-    authNoneCheckbox = new Fl_Check_Button(LBLRIGHT(tx, ty,
+    authNoneCheckbox = new Fl_Theme_Check_Button(LBLRIGHT(tx, ty,
                                                     CHECK_MIN_WIDTH,
                                                     CHECK_HEIGHT,
                                                     _("None")));
     ty += CHECK_HEIGHT + TIGHT_MARGIN;
 
-    authVncCheckbox = new Fl_Check_Button(LBLRIGHT(tx, ty,
+    authVncCheckbox = new Fl_Theme_Check_Button(LBLRIGHT(tx, ty,
                                                    CHECK_MIN_WIDTH,
                                                    CHECK_HEIGHT,
                                                    _("Standard VNC (insecure without encryption)")));
     ty += CHECK_HEIGHT + TIGHT_MARGIN;
 
-    authPlainCheckbox = new Fl_Check_Button(LBLRIGHT(tx, ty,
+    authPlainCheckbox = new Fl_Theme_Check_Button(LBLRIGHT(tx, ty,
                                                      CHECK_MIN_WIDTH,
                                                      CHECK_HEIGHT,
                                                      _("Username and password (insecure without encryption)")));
@@ -896,7 +917,7 @@ void OptionsDialog::createInputPage(int tx, int ty, int tw, int th)
 
   width = tw - OUTER_MARGIN * 2;
 
-  viewOnlyCheckbox = new Fl_Check_Button(LBLRIGHT(tx, ty,
+  viewOnlyCheckbox = new Fl_Theme_Check_Button(LBLRIGHT(tx, ty,
                                                   CHECK_MIN_WIDTH,
                                                   CHECK_HEIGHT,
                                                   _("View only (ignore mouse and keyboard)")));
@@ -915,13 +936,13 @@ void OptionsDialog::createInputPage(int tx, int ty, int tw, int th)
     tx += INDENT;
     ty += TIGHT_MARGIN;
 
-    emulateMBCheckbox = new Fl_Check_Button(LBLRIGHT(tx, ty,
+    emulateMBCheckbox = new Fl_Theme_Check_Button(LBLRIGHT(tx, ty,
                                                      CHECK_MIN_WIDTH,
                                                      CHECK_HEIGHT,
                                                      _("Emulate middle mouse button")));
     ty += CHECK_HEIGHT + TIGHT_MARGIN;
 
-    alwaysCursorCheckbox = new Fl_Check_Button(LBLRIGHT(tx, ty,
+    alwaysCursorCheckbox = new Fl_Theme_Check_Button(LBLRIGHT(tx, ty,
                                                        CHECK_MIN_WIDTH,
                                                        CHECK_HEIGHT,
                                                        _("Show local cursor when not provided by server")));
@@ -961,7 +982,7 @@ void OptionsDialog::createInputPage(int tx, int ty, int tw, int th)
     tx += INDENT;
     ty += TIGHT_MARGIN;
 
-    systemKeysCheckbox = new Fl_Check_Button(
+    systemKeysCheckbox = new Fl_Theme_Check_Button(
       LBLRIGHT(tx, ty, CHECK_MIN_WIDTH, CHECK_HEIGHT,
                _("Always send all keyboard input in full screen")));
     systemKeysCheckbox->callback(handleSystemKeys, this);
@@ -989,7 +1010,7 @@ void OptionsDialog::createInputPage(int tx, int ty, int tw, int th)
     tx += INDENT;
     ty += TIGHT_MARGIN;
 
-    acceptClipboardCheckbox = new Fl_Check_Button(LBLRIGHT(tx, ty,
+    acceptClipboardCheckbox = new Fl_Theme_Check_Button(LBLRIGHT(tx, ty,
                                                            CHECK_MIN_WIDTH,
                                                            CHECK_HEIGHT,
                                                            _("Accept clipboard from server")));
@@ -997,14 +1018,14 @@ void OptionsDialog::createInputPage(int tx, int ty, int tw, int th)
     ty += CHECK_HEIGHT + TIGHT_MARGIN;
 
 #if !defined(WIN32) && !defined(__APPLE__)
-    setPrimaryCheckbox = new Fl_Check_Button(LBLRIGHT(tx + INDENT, ty,
+    setPrimaryCheckbox = new Fl_Theme_Check_Button(LBLRIGHT(tx + INDENT, ty,
                                                       CHECK_MIN_WIDTH,
                                                       CHECK_HEIGHT,
                                                       _("Also set primary selection")));
     ty += CHECK_HEIGHT + TIGHT_MARGIN;
 #endif
 
-    sendClipboardCheckbox = new Fl_Check_Button(LBLRIGHT(tx, ty,
+    sendClipboardCheckbox = new Fl_Theme_Check_Button(LBLRIGHT(tx, ty,
                                                          CHECK_MIN_WIDTH,
                                                          CHECK_HEIGHT,
                                                          _("Send clipboard to server")));
@@ -1012,7 +1033,7 @@ void OptionsDialog::createInputPage(int tx, int ty, int tw, int th)
     ty += CHECK_HEIGHT + TIGHT_MARGIN;
 
 #if !defined(WIN32) && !defined(__APPLE__)
-    sendPrimaryCheckbox = new Fl_Check_Button(LBLRIGHT(tx + INDENT, ty,
+    sendPrimaryCheckbox = new Fl_Theme_Check_Button(LBLRIGHT(tx + INDENT, ty,
                                                        CHECK_MIN_WIDTH,
                                                        CHECK_HEIGHT,
                                                        _("Send primary selection as clipboard")));
@@ -1130,7 +1151,7 @@ void OptionsDialog::createDisplayPage(int tx, int ty, int tw, int th)
     ty += TIGHT_MARGIN;
     width -= INDENT;
 
-    windowedButton = new Fl_Round_Button(LBLRIGHT(tx, ty,
+    windowedButton = new Fl_Theme_Round_Button(LBLRIGHT(tx, ty,
                                                   RADIO_MIN_WIDTH,
                                                   RADIO_HEIGHT,
                                                   _("Windowed")));
@@ -1138,7 +1159,7 @@ void OptionsDialog::createDisplayPage(int tx, int ty, int tw, int th)
     windowedButton->callback(handleFullScreenMode, this);
     ty += RADIO_HEIGHT + TIGHT_MARGIN;
 
-    currentMonitorButton = new Fl_Round_Button(LBLRIGHT(tx, ty,
+    currentMonitorButton = new Fl_Theme_Round_Button(LBLRIGHT(tx, ty,
                                                         RADIO_MIN_WIDTH,
                                                         RADIO_HEIGHT,
                                                         _("Full screen on current monitor")));
@@ -1146,7 +1167,7 @@ void OptionsDialog::createDisplayPage(int tx, int ty, int tw, int th)
     currentMonitorButton->callback(handleFullScreenMode, this);
     ty += RADIO_HEIGHT + TIGHT_MARGIN;
 
-    allMonitorsButton = new Fl_Round_Button(LBLRIGHT(tx, ty,
+    allMonitorsButton = new Fl_Theme_Round_Button(LBLRIGHT(tx, ty,
                                             RADIO_MIN_WIDTH,
                                             RADIO_HEIGHT,
                                             _("Full screen on all monitors")));
@@ -1154,7 +1175,7 @@ void OptionsDialog::createDisplayPage(int tx, int ty, int tw, int th)
     allMonitorsButton->callback(handleFullScreenMode, this);
     ty += RADIO_HEIGHT + TIGHT_MARGIN;
 
-    selectedMonitorsButton = new Fl_Round_Button(LBLRIGHT(tx, ty,
+    selectedMonitorsButton = new Fl_Theme_Round_Button(LBLRIGHT(tx, ty,
                                                  RADIO_MIN_WIDTH,
                                                  RADIO_HEIGHT,
                                                  _("Full screen on selected monitor(s)")));
@@ -1180,6 +1201,14 @@ void OptionsDialog::createDisplayPage(int tx, int ty, int tw, int th)
   ty += INNER_MARGIN;
   width = tw - OUTER_MARGIN * 2;
 
+#ifdef HAVE_SCALING
+  scaleCheckbox = new Fl_Theme_Check_Button(LBLRIGHT(tx, ty,
+                                               CHECK_MIN_WIDTH,
+                                               CHECK_HEIGHT,
+                                               _("Scale remote desktop to fit the window")));
+  ty += CHECK_HEIGHT + TIGHT_MARGIN;
+#endif
+
   group->end();
 }
 
@@ -1191,13 +1220,13 @@ void OptionsDialog::createMiscPage(int tx, int ty, int tw, int th)
   tx += OUTER_MARGIN;
   ty += OUTER_MARGIN;
 
-  sharedCheckbox = new Fl_Check_Button(LBLRIGHT(tx, ty,
+  sharedCheckbox = new Fl_Theme_Check_Button(LBLRIGHT(tx, ty,
                                                   CHECK_MIN_WIDTH,
                                                   CHECK_HEIGHT,
                                                   _("Shared (don't disconnect other viewers)")));
   ty += CHECK_HEIGHT + TIGHT_MARGIN;
 
-  reconnectCheckbox = new Fl_Check_Button(LBLRIGHT(tx, ty,
+  reconnectCheckbox = new Fl_Theme_Check_Button(LBLRIGHT(tx, ty,
                                                   CHECK_MIN_WIDTH,
                                                   CHECK_HEIGHT,
                                                   _("Ask to reconnect on connection errors")));

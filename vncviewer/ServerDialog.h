@@ -27,6 +27,8 @@
 
 class Fl_Widget;
 class Fl_Input_Choice;
+class Fl_Box;
+class Fl_Group;
 
 class ServerDialog : public Fl_Window {
 protected:
@@ -48,12 +50,17 @@ private:
   void loadServerHistory();
   void saveServerHistory();
   void updateUsedDir(const char* filename);
+  void layoutDialog();
+  static void handleRecent(Fl_Widget *widget, void *data);
 
   static void onServerHistoryRemove(Fl_Widget*, std::string s, void* data);
   static std::string serverHistoryNormalize(const std::string s);
 
 protected:
   Fl_Suggestion_Input *serverName;
+  Fl_Box *recentLabel;
+  Fl_Group *recentGroup;
+  Fl_Group *footer;
   std::list<std::string> serverHistory;
   std::string usedDir;
 };

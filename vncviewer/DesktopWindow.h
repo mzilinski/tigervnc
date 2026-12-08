@@ -23,6 +23,7 @@
 #include <list>
 #include <map>
 #include <string>
+#include <vector>
 
 #include <sys/time.h>
 
@@ -62,6 +63,9 @@ public:
 
   // Server-provided cursor position
   void setCursorPos(const core::Point& pos);
+
+  // Scaling setting or framebuffer size changed
+  void updateScaling();
 
   // Change client LED state
   void setLEDState(unsigned int state);
@@ -121,6 +125,16 @@ private:
 
   static void handleStatsTimeout(void *data);
 
+  // Floating session toolbar at the top of the window
+  void renderToolbar();
+  void toolbarRect(int &tx, int &ty, int &tw, int &th);
+  int toolbarItemAt(int ex, int ey);
+  void showToolbar(bool show);
+  void toolbarAction(int id);
+  int handleToolbarEvent(int event);
+  static void handleToolbarAnim(void *data);
+  static void handleToolbarHide(void *data);
+
 private:
   CConn* cc;
   Fl_Scrollbar *hscroll, *vscroll;
@@ -161,6 +175,19 @@ private:
   unsigned statsLastPosition;
 
   Surface *statsGraph;
+
+  struct ToolbarItem {
+    int id;
+    std::string label;
+    int x, w;
+    bool toggled;
+  };
+  std::vector<ToolbarItem> toolbarItems;
+  Surface *toolbarSurface;
+  int toolbarAlpha;
+  bool toolbarVisible;
+  int toolbarHover;
+  int toolbarPressed;
 };
 
 #endif

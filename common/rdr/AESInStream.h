@@ -23,6 +23,7 @@
 
 #include <nettle/eax.h>
 #include <nettle/aes.h>
+#include <core/nettle_compat.h>
 #include <rdr/BufferedInStream.h>
 
 namespace rdr {

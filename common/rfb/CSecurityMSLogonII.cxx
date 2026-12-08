@@ -34,6 +34,7 @@
 #include <nettle/des.h>
 #include <nettle/cbc.h>
 #include <nettle/bignum.h>
+#include <core/nettle_compat.h>
 #include <rfb/CSecurityMSLogonII.h>
 #include <rfb/CConnection.h>
 #include <rdr/InStream.h>

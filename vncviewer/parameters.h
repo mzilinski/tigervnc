@@ -58,6 +58,10 @@ extern MonitorIndicesParameter fullScreenSelectedMonitors;
 extern core::StringParameter desktopSize;
 extern core::StringParameter geometry;
 extern core::BoolParameter remoteResize;
+extern core::BoolParameter scaleToWindow;
+
+// The viewer can scale the remote desktop on all platforms
+#define HAVE_SCALING 1
 
 extern core::BoolParameter listenMode;
 

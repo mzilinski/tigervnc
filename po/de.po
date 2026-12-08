@@ -527,7 +527,7 @@ msgstr "Optionen …"
 
 #: vncviewer/ServerDialog.cxx:87
 msgid "Load..."
-msgstr "Laden..."
+msgstr "Laden …"
 
 #: vncviewer/ServerDialog.cxx:91
 msgid "Save as..."
@@ -1164,3 +1164,100 @@ msgstr ""
 #: vncviewer/vncviewer.desktop.in.in:3
 msgid "Remote desktop viewer"
 msgstr "Betrachter für ferne Bildschirme"
+
+msgid "Connect to a computer"
+msgstr "Mit einem Computer verbinden"
+
+msgid "Enter the address of a VNC server, e.g. 192.168.1.20 or my-mac.local"
+msgstr "Adresse eines VNC-Servers, z. B. 192.168.1.20 oder mein-mac.local"
+
+msgid "Recent"
+msgstr "Zuletzt verwendet"
+
+msgid "Options"
+msgstr "Optionen"
+
+msgid "Scale remote desktop to fit the window"
+msgstr "Entfernten Bildschirm an die Fenstergröße anpassen"
+
+msgctxt "ContextMenu|"
+msgid "&Scale to window"
+msgstr "An Fenster an&passen"
+
+msgid "Copied"
+msgstr "Kopiert"
+
+msgid "Copy to clipboard"
+msgstr "In die Zwischenablage kopieren"
+
+msgid "Version"
+msgstr "Version"
+
+msgid "Built on"
+msgstr "Erstellt am"
+
+msgid "Customizations"
+msgstr "Anpassungen"
+
+msgid "Scaling to window size, dark mode, modern dialogs"
+msgstr "Skalierung auf Fenstergröße, Dark Mode, moderne Dialoge"
+
+msgid "License"
+msgstr "Lizenz"
+
+msgid "Website"
+msgstr "Website"
+
+msgid "Copyright (C) 1999-%d TigerVNC team and many others (see README.rst)"
+msgstr "Copyright (C) 1999-%d TigerVNC-Team und viele andere (siehe README.rst)"
+
+msgid "Remote desktop client for VNC servers"
+msgstr "Fernsteuerung für VNC-Server"
+
+msgid "Connection details"
+msgstr "Verbindungsdetails"
+
+msgid "Address"
+msgstr "Adresse"
+
+msgid "Resolution"
+msgstr "Auflösung"
+
+msgid "Pixel format"
+msgstr "Pixelformat"
+
+msgid "Encoding"
+msgstr "Kodierung"
+
+msgid "%s (requested: %s)"
+msgstr "%s (angefordert: %s)"
+
+msgid "Line speed"
+msgstr "Geschwindigkeit"
+
+msgid "Protocol"
+msgstr "Protokoll"
+
+msgid "Exit full screen"
+msgstr "Vollbild beenden"
+
+msgid "Full screen"
+msgstr "Vollbild"
+
+msgid "Fit to window"
+msgstr "An Fenster anpassen"
+
+msgid "Info"
+msgstr "Info"
+
+msgid "Disconnect"
+msgstr "Trennen"
+
+msgid "Sign in"
+msgstr "Anmelden"
+
+msgid "Username"
+msgstr "Benutzername"
+
+msgid "Password"
+msgstr "Passwort"

@@ -72,6 +72,8 @@
 #include "parameters.h"
 #include "CConn.h"
 #include "ServerDialog.h"
+#include "InfoDialog.h"
+#include <core/string.h>
 #include "UserDialog.h"
 #include "touch.h"
 #include "vncviewer.h"
@@ -170,8 +172,22 @@ bool should_disconnect()
 
 void about_vncviewer()
 {
-  fl_message_title(_("About TigerVNC"));
-  fl_message("%s", about_text());
+  InfoRows rows;
+  std::string footnote;
+
+  rows.push_back({_("Version"), PACKAGE_VERSION});
+  rows.push_back({_("Built on"), BUILD_TIMESTAMP});
+  rows.push_back({_("Customizations"),
+                  _("Scaling to window size, dark mode, modern dialogs")});
+  rows.push_back({_("License"), "GNU General Public License v2"});
+  rows.push_back({_("Website"), "https://www.tigervnc.org"});
+
+  footnote = core::format(_("Copyright (C) 1999-%d TigerVNC team and many "
+                            "others (see README.rst)"), 2026);
+
+  show_info_dialog(_("About TigerVNC"), "TigerVNC Viewer",
+                   _("Remote desktop client for VNC servers"), rows,
+                   footnote.c_str(), false);
 }
 
 static void mainloop(const char* vncserver, network::Socket* sock)
@@ -322,6 +338,7 @@ static void init_fltk()
 {
   // Adjust look of FLTK
   init_theme();
+  theme_init_symbols();
 
   // Proper Gnome Shell integration requires that we set a sensible
   // WM_CLASS for the window.

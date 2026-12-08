@@ -34,6 +34,7 @@
 #include <nettle/bignum.h>
 #include <nettle/sha1.h>
 #include <nettle/sha2.h>
+#include <core/nettle_compat.h>
 
 #include <core/LogWriter.h>
 #include <core/string.h>

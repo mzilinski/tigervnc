@@ -34,6 +34,7 @@
 #include <FL/fl_draw.H>
 
 #include "Fl_Navigation.h"
+#include "theme.h"
 
 Fl_Navigation::Fl_Navigation(int x, int y, int w, int h)
   : Fl_Group(x, y, w, h)
@@ -42,7 +43,8 @@ Fl_Navigation::Fl_Navigation(int x, int y, int w, int h)
 
   scroll = new Fl_Scroll(x, y, 1, 1);
   scroll->type(Fl_Scroll::VERTICAL);
-  scroll->color(FL_BACKGROUND2_COLOR);
+  scroll->color(FL_BACKGROUND_COLOR);
+  scroll->box(FL_FLAT_BOX);
 
   labels = new Fl_Group(x, y, 1, 1);
   labels->end();
@@ -121,11 +123,13 @@ void Fl_Navigation::client_area(int &rx, int &ry,
 
 void Fl_Navigation::draw()
 {
-  draw_box(FL_BORDER_FRAME, x(), y(),
-           labels->w()+2, h(), FL_DARK3);
-  draw_box(FL_BORDER_FRAME, x()+1+labels->w(), y(),
-           w() - (labels->w()+1), h(), FL_DARK3);
   Fl_Group::draw();
+
+  // Just a subtle separator between the sidebar and the pages
+  fl_color(theme_is_dark() ?
+           fl_color_average(FL_WHITE, FL_BACKGROUND_COLOR, 0.08) :
+           fl_color_average(FL_BLACK, FL_BACKGROUND_COLOR, 0.10));
+  fl_yxline(x() + 1 + labels->w(), y() + 8, y() + h() - 8);
 }
 
 void Fl_Navigation::begin()
@@ -162,16 +166,11 @@ void Fl_Navigation::update_labels()
     w = labels->w() - page->labelsize() * 2;
     fl_font(page->labelfont(), page->labelsize());
     fl_measure(page->label(), w, h);
-    h += page->labelsize() * 2;
+    h += page->labelsize() * 3 / 2;
 
-    btn = new Fl_Button(labels->x(), labels->y() + offset,
-                        labels->w(), h,
-                        page->label());
-    btn->box(FL_FLAT_BOX);
-    btn->type(FL_RADIO_BUTTON);
-    btn->align(btn->align() | FL_ALIGN_WRAP);
-    btn->color(FL_BACKGROUND2_COLOR);
-    btn->selection_color(FL_SELECTION_COLOR);
+    btn = new Fl_Nav_Button(labels->x(), labels->y() + offset + 6,
+                            labels->w(), h,
+                            page->label());
     btn->labelsize(page->labelsize());
     btn->labelfont(page->labelfont());
     btn->image(page->image());
@@ -181,7 +180,7 @@ void Fl_Navigation::update_labels()
     labels->add(btn);
     offset += h;
   }
-  labels->size(labels->w(), offset);
+  labels->size(labels->w(), offset + 12);
 
   // FIXME: Retain selection
   value(pages->child(0));

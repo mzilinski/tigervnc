@@ -154,6 +154,7 @@ protected:
   Fl_Round_Button *allMonitorsButton;
   Fl_Round_Button *selectedMonitorsButton;
   Fl_Monitor_Arrangement *monitorArrangement;
+  Fl_Check_Button *scaleCheckbox;
 
   /* Misc. */
   Fl_Check_Button *sharedCheckbox;

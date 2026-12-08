@@ -96,6 +96,54 @@ void Surface::draw(Surface* dst, int src_x, int src_y,
   DeleteDC(dstdc);
 }
 
+void Surface::drawScaled(Surface* dst,
+                         int src_x, int src_y, int src_w, int src_h,
+                         int dst_x, int dst_y, int dst_w, int dst_h,
+                         int clip_x, int clip_y, int clip_w, int clip_h)
+{
+  HDC dstdc, srcdc;
+
+  if ((src_w <= 0) || (src_h <= 0) || (dst_w <= 0) || (dst_h <= 0))
+    return;
+
+  dstdc = CreateCompatibleDC(nullptr);
+  if (!dstdc)
+    throw core::win32_error("CreateCompatibleDC", GetLastError());
+  srcdc = CreateCompatibleDC(nullptr);
+  if (!srcdc) {
+    DeleteDC(dstdc);
+    throw core::win32_error("CreateCompatibleDC", GetLastError());
+  }
+
+  if (!SelectObject(dstdc, dst->bitmap) || !SelectObject(srcdc, bitmap)) {
+    DeleteDC(srcdc);
+    DeleteDC(dstdc);
+    throw core::win32_error("SelectObject", GetLastError());
+  }
+
+  // Only touch the area that actually needs updating, the source
+  // rectangle has been padded to give the filter enough context
+  IntersectClipRect(dstdc, clip_x, clip_y, clip_x + clip_w, clip_y + clip_h);
+
+  // HALFTONE gives proper area averaging when shrinking, which keeps
+  // text readable (COLORONCOLOR would just drop pixels)
+  SetStretchBltMode(dstdc, HALFTONE);
+  SetBrushOrgEx(dstdc, 0, 0, nullptr);
+
+  if (!StretchBlt(dstdc, dst_x, dst_y, dst_w, dst_h,
+                  srcdc, src_x, src_y, src_w, src_h, SRCCOPY)) {
+    // See comment in draw() about inactive desktops
+    if (GetLastError() != ERROR_INVALID_HANDLE) {
+      DeleteDC(srcdc);
+      DeleteDC(dstdc);
+      throw core::win32_error("StretchBlt", GetLastError());
+    }
+  }
+
+  DeleteDC(srcdc);
+  DeleteDC(dstdc);
+}
+
 void Surface::blend(int /*src_x*/, int /*src_y*/,
                     int /*dst_x*/, int /*dst_y*/,
                     int /*dst_w*/, int /*dst_h*/,

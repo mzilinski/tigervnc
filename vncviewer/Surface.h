@@ -46,6 +46,20 @@ public:
   void draw(Surface* dst, int src_x, int src_y, int dst_x, int dst_y,
             int dst_w, int dst_h);
 
+#if !defined(__APPLE__)
+  // Draw the source rectangle stretched to the destination rectangle,
+  // limited to the given clip rectangle (all in destination coordinates
+  // except the source rectangle)
+  void drawScaled(Surface* dst, int src_x, int src_y, int src_w, int src_h,
+                  int dst_x, int dst_y, int dst_w, int dst_h,
+                  int clip_x, int clip_y, int clip_w, int clip_h);
+#else
+  // Same, but straight to the current window
+  void drawScaled(int src_x, int src_y, int src_w, int src_h,
+                  int dst_x, int dst_y, int dst_w, int dst_h,
+                  int clip_x, int clip_y, int clip_w, int clip_h);
+#endif
+
   void blend(int src_x, int src_y, int dst_x, int dst_y,
              int dst_w, int dst_h, int a=255);
   void blend(Surface* dst, int src_x, int src_y, int dst_x, int dst_y,

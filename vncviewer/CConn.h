@@ -22,6 +22,10 @@
 
 #include <FL/Fl.H>
 
+#include <string>
+#include <utility>
+#include <vector>
+
 #include <rfb/CConnection.h>
 
 #include "UserDialog.h"
@@ -39,6 +43,7 @@ public:
   void connect(const char* vncServerName, network::Socket* sock=nullptr);
 
   std::string connectionInfo();
+  std::vector<std::pair<std::string, std::string> > connectionInfoRows();
 
   unsigned getUpdateCount();
   unsigned getPixelCount();

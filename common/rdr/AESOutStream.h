@@ -22,6 +22,7 @@
 #ifdef HAVE_NETTLE
 #include <nettle/eax.h>
 #include <nettle/aes.h>
+#include <core/nettle_compat.h>
 #include <rdr/BufferedOutStream.h>
 
 namespace rdr {

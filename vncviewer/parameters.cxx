@@ -71,12 +71,12 @@ core::BoolParameter
   alwaysCursor("AlwaysCursor",
                "Show the local cursor when the server sends an "
                "invisible cursor",
-               false);
+               true);
 core::EnumParameter
   cursorType("CursorType",
              "Specify which cursor type the local cursor should be. "
              "Should be either Dot or System",
-             {"Dot", "System"}, "Dot");
+             {"Dot", "System"}, "System");
 
 core::BoolParameter
   alertOnFatalError("AlertOnFatalError",
@@ -185,6 +185,12 @@ core::BoolParameter
                true);
 
 core::BoolParameter
+  scaleToWindow("ScaleToWindow",
+                "Scale the remote desktop to fit the viewer window "
+                "instead of showing scroll bars",
+                true);
+
+core::BoolParameter
   viewOnly("ViewOnly",
            "Don't send any mouse or keyboard events to the server",
            false);
@@ -271,6 +277,7 @@ static core::VoidParameter* parameterArray[] = {
   &fullScreen,
   &fullScreenMode,
   &fullScreenSelectedMonitors,
+  &scaleToWindow,
   /* Input */
   &viewOnly,
   &emulateMiddleButton,
