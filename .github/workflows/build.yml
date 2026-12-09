@@ -91,11 +91,14 @@ jobs:
             mingw-w64-ucrt-x86_64-gnutls mingw-w64-ucrt-x86_64-pixman \
             mingw-w64-ucrt-x86_64-nettle mingw-w64-ucrt-x86_64-gmp \
             mingw-w64-ucrt-x86_64-gtest
+      # The newer UCRT64 compiler warns about untouched upstream code
+      # (e.g. the H.264 decoder), so don't use Debug, which makes
+      # warnings fatal
       - name: Configure
         run: |
           cmake \
             -G "MSYS Makefiles" \
-            -DCMAKE_BUILD_TYPE=Debug \
+            -DCMAKE_BUILD_TYPE=RelWithDebInfo \
             -DENABLE_NLS=ON \
             -DENABLE_H264=ON \
             -DENABLE_GNUTLS=ON \
