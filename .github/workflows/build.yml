@@ -79,16 +79,18 @@ jobs:
       - uses: actions/checkout@v4
       - uses: msys2/setup-msys2@v2
         with:
+          # FLTK 1.4 is only packaged for UCRT64
+          msystem: UCRT64
           update: true
       - name: Install dependencies
         run: |
           pacman --sync --noconfirm --needed \
-            make mingw-w64-x86_64-toolchain mingw-w64-x86_64-cmake
+            make mingw-w64-ucrt-x86_64-toolchain mingw-w64-ucrt-x86_64-cmake
           pacman --sync --noconfirm --needed \
-            mingw-w64-x86_64-fltk mingw-w64-x86_64-libjpeg-turbo \
-            mingw-w64-x86_64-gnutls mingw-w64-x86_64-pixman \
-            mingw-w64-x86_64-nettle mingw-w64-x86_64-gmp \
-            mingw-w64-x86_64-gtest
+            mingw-w64-ucrt-x86_64-fltk mingw-w64-ucrt-x86_64-libjpeg-turbo \
+            mingw-w64-ucrt-x86_64-gnutls mingw-w64-ucrt-x86_64-pixman \
+            mingw-w64-ucrt-x86_64-nettle mingw-w64-ucrt-x86_64-gmp \
+            mingw-w64-ucrt-x86_64-gtest
       - name: Configure
         run: |
           cmake \
