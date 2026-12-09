@@ -177,6 +177,8 @@ jobs:
           path: java/build/VncViewer.jar
 
   build-packages:
+    # The distribution packages still require FLTK 1.3
+    if: false
     timeout-minutes: 20
     strategy:
       matrix:
