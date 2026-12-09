@@ -38,7 +38,7 @@
 #include <FL/fl_draw.H>
 #include <FL/fl_ask.H>
 #include <FL/Fl_Box.H>
-#include <FL/Fl_File_Chooser.H>
+#include <FL/Fl_Native_File_Chooser.H>
 
 #include <core/Exception.h>
 #include <core/LogWriter.h>
@@ -47,6 +47,7 @@
 
 #include <network/TcpSocket.h>
 
+#include "MessageDialog.h"
 #include "fltk/layout.h"
 #include "fltk/theme.h"
 #include "fltk/util.h"
@@ -254,7 +255,7 @@ void ServerDialog::run(const char* servername, char *newservername)
     dialog.serverName->set_suggestions(dialog.serverHistory);
   } catch (std::exception& e) {
     vlog.error("%s", e.what());
-    fl_alert(_("Unable to load the server history:\n\n%s"),
+    message_alert(_("Unable to load the server history:\n\n%s"),
              e.what());
   }
 
@@ -284,100 +285,95 @@ void ServerDialog::handleOptions(Fl_Widget* /*widget*/, void* /*data*/)
 void ServerDialog::handleLoad(Fl_Widget* /*widget*/, void* data)
 {
   ServerDialog *dialog = (ServerDialog*)data;
+  Fl_Native_File_Chooser chooser(Fl_Native_File_Chooser::BROWSE_FILE);
+  std::string filter;
 
   if (dialog->usedDir.empty())
     dialog->usedDir = core::getuserhomedir();
 
-  Fl_File_Chooser* file_chooser = new Fl_File_Chooser(dialog->usedDir.c_str(),
-                                                      _("TigerVNC configuration (*.tigervnc)"),
-                                                      0, _("Select a TigerVNC configuration file"));
-  file_chooser->preview(0);
-  file_chooser->previewButton->hide();
-  file_chooser->show();
-  
-  // Block until user picks something.
-  while(file_chooser->shown())
-    Fl::wait();
-  
-  // Did the user hit cancel?
-  if (file_chooser->value() == nullptr) {
-    delete(file_chooser);
+  // Use the system's file dialog (Windows, macOS, or the desktop's
+  // own on Linux) rather than FLTK's dated one
+  filter = std::string(_("TigerVNC configuration")) + "\t*.tigervnc";
+  chooser.title(_("Select a TigerVNC configuration file"));
+  chooser.filter(filter.c_str());
+  chooser.directory(dialog->usedDir.c_str());
+
+  if (chooser.show() != 0)
     return;
-  }
-  
-  const char* filename = file_chooser->value();
+
+  const char* filename = chooser.filename();
   dialog->updateUsedDir(filename);
 
   try {
     dialog->serverName->value(loadViewerParameters(filename));
   } catch (std::exception& e) {
     vlog.error("%s", e.what());
-    fl_alert(_("Unable to load the specified configuration file:\n\n%s"),
+    message_alert(_("Unable to load the specified configuration file:\n\n%s"),
              e.what());
   }
-
-  delete(file_chooser);
 }
 
 
 void ServerDialog::handleSaveAs(Fl_Widget* /*widget*/, void* data)
-{ 
+{
   ServerDialog *dialog = (ServerDialog*)data;
   const char* servername = dialog->serverName->value();
-  const char* filename;
+  Fl_Native_File_Chooser chooser(Fl_Native_File_Chooser::BROWSE_SAVE_FILE);
+  std::string filter, filename, preset;
+
   if (dialog->usedDir.empty())
     dialog->usedDir = core::getuserhomedir();
-  
-  Fl_File_Chooser* file_chooser = new Fl_File_Chooser(dialog->usedDir.c_str(),
-                                                      _("TigerVNC configuration (*.tigervnc)"),
-                                                      2, _("Save the TigerVNC configuration to file"));
-  
-  file_chooser->preview(0);
-  file_chooser->previewButton->hide();
-  file_chooser->show();
-  
-  while(1) {
-    
-    // Block until user picks something.
-    while(file_chooser->shown())
-      Fl::wait();
-    
-    // Did the user hit cancel?
-    if (file_chooser->value() == nullptr) {
-      delete(file_chooser);
-      return;
-    }
-    
-    filename = file_chooser->value();
-    dialog->updateUsedDir(filename);
-    
-    FILE* f = fopen(filename, "r");
-    if (f) {
 
-      // The file already exists.
-      fclose(f);
-      int overwrite_choice = fl_choice(_("%s already exists. Do you want to overwrite?"), 
-                                       _("Overwrite"), _("No"), nullptr, filename);
-      if (overwrite_choice == 1) {
+  filter = std::string(_("TigerVNC configuration")) + "\t*.tigervnc";
+  chooser.title(_("Save the TigerVNC configuration to file"));
+  chooser.filter(filter.c_str());
+  chooser.directory(dialog->usedDir.c_str());
+  // The system dialog asks before overwriting
+  chooser.options(Fl_Native_File_Chooser::SAVEAS_CONFIRM |
+                  Fl_Native_File_Chooser::NEW_FOLDER);
 
-        // If the user doesn't want to overwrite:
-        file_chooser->show();
-        continue;
-      }
-    }
-
-    break;
+  // Suggest a name based on the server
+  preset = servername ? servername : "";
+  for (char& c : preset) {
+    if ((c == '/') || (c == '\\') || (c == ':'))
+      c = '_';
   }
-  
+  if (preset.empty())
+    preset = "vncviewer";
+  preset += ".tigervnc";
+  chooser.preset_file(preset.c_str());
+
+  if (chooser.show() != 0)
+    return;
+
+  filename = chooser.filename();
+
+  // Not all dialogs add the extension
+  const std::string ext = ".tigervnc";
+  if ((filename.size() < ext.size()) ||
+      (filename.compare(filename.size() - ext.size(), ext.size(), ext) != 0)) {
+    filename += ext;
+
+    // The dialog only checked the name without the extension
+    FILE* f = fopen(filename.c_str(), "r");
+    if (f) {
+      fclose(f);
+      if (message_choice(_("%s already exists. Do you want to overwrite?"),
+                    _("Overwrite"), _("No"), nullptr,
+                    filename.c_str()) == 1)
+        return;
+    }
+  }
+
+  dialog->updateUsedDir(filename.c_str());
+
   try {
-    saveViewerParameters(filename, servername);
+    saveViewerParameters(filename.c_str(), servername);
   } catch (std::exception& e) {
     vlog.error("%s", e.what());
-    fl_alert(_("Unable to save the specified configuration "
+    message_alert(_("Unable to save the specified configuration "
                "file:\n\n%s"), e.what());
   }
-  
-  delete(file_chooser);
 }
 
 
@@ -407,7 +403,7 @@ void ServerDialog::handleConnect(Fl_Widget* /*widget*/, void *data)
     saveViewerParameters(nullptr, servername);
   } catch (std::exception& e) {
     vlog.error("%s", e.what());
-    fl_alert(_("Unable to save the default configuration:\n\n%s"),
+    message_alert(_("Unable to save the default configuration:\n\n%s"),
              e.what());
   }
 
@@ -419,7 +415,7 @@ void ServerDialog::handleConnect(Fl_Widget* /*widget*/, void *data)
     dialog->saveServerHistory();
   } catch (std::exception& e) {
     vlog.error("%s", e.what());
-    fl_alert(_("Unable to save the server history:\n\n%s"),
+    message_alert(_("Unable to save the server history:\n\n%s"),
              e.what());
   }
 }

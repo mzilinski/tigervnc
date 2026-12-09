@@ -17,6 +17,7 @@ add_executable(vncviewer
   EmulateMB.cxx
   UserDialog.cxx
   ServerDialog.cxx
+  MessageDialog.cxx
   ShortcutHandler.cxx
   Surface.cxx
   InfoDialog.cxx

@@ -556,6 +556,9 @@ msgstr ""
 msgid "TigerVNC configuration (*.tigervnc)"
 msgstr "TigerVNC-Konfiguration (*.tigervnc)"
 
+msgid "TigerVNC configuration"
+msgstr "TigerVNC-Konfiguration"
+
 #: vncviewer/ServerDialog.cxx:176
 msgid "Select a TigerVNC configuration file"
 msgstr "Eine TigerVNC-Konfigurationsdatei wählen"

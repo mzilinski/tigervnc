@@ -66,6 +66,7 @@
 #include <FL/fl_ask.H>
 #include <FL/x.H>
 
+#include "MessageDialog.h"
 #include "fltk/theme.h"
 #include "fltk/util.h"
 #include "i18n.h"
@@ -133,7 +134,7 @@ void abort_vncviewer(const char *error, ...)
   else {
     // We're early in the startup. Assume we can just exit().
     if (alertOnFatalError && (exitError != nullptr))
-      fl_alert("%s", exitError);
+      message_alert("%s", exitError);
     exit(EXIT_FAILURE);
   }
 }
@@ -225,7 +226,7 @@ static void mainloop(const char* vncserver, network::Socket* sock)
     if (fatalError) {
       assert(exitError != nullptr);
       if (alertOnFatalError)
-        fl_alert("%s", exitError);
+        message_alert("%s", exitError);
       break;
     }
 
@@ -234,7 +235,7 @@ static void mainloop(const char* vncserver, network::Socket* sock)
 
     if(reconnectOnError && (sock == nullptr)) {
       int ret;
-      ret = fl_choice(_("%s\n\n"
+      ret = message_choice(_("%s\n\n"
                         "Attempt to reconnect?"),
                       nullptr, fl_yes, fl_no, exitError);
       free(exitError);
@@ -246,7 +247,7 @@ static void mainloop(const char* vncserver, network::Socket* sock)
     }
 
     if (alertOnFatalError)
-      fl_alert("%s", exitError);
+      message_alert("%s", exitError);
 
     break;
   }
@@ -413,6 +414,18 @@ static void init_fltk()
 
   // Avoid empty titles for popups
   fl_message_title_default("TigerVNC");
+
+#if !defined(WIN32) && !defined(__APPLE__)
+  // FLTK uses a GTK file dialog by default, which looks out of place
+  // on KDE. Use KDE's own dialog there instead.
+  {
+    const char* desktop = getenv("XDG_CURRENT_DESKTOP");
+    if (desktop && strstr(desktop, "KDE")) {
+      Fl::option(Fl::OPTION_FNFC_USES_ZENITY, false);
+      Fl::option(Fl::OPTION_FNFC_USES_KDIALOG, true);
+    }
+  }
+#endif
 
   // FLTK exposes these so that we can translate them.
   fl_no     = _("No");

@@ -42,6 +42,7 @@
 #include <rfb/Exception.h>
 #include <rfb/obfuscate.h>
 
+#include "MessageDialog.h"
 #include "fltk/layout.h"
 #include "fltk/theme.h"
 #include "fltk/util.h"
@@ -276,30 +277,32 @@ void UserDialog::getUserPasswd(bool secure_, std::string* user,
 bool UserDialog::showMsgBox(rfb::MsgBoxFlags flags,
                             const char* title, const char* text)
 {
-  char buffer[1024];
+  MessageKind kind;
 
-  if (fltk_escape(text, buffer, sizeof(buffer)) >= sizeof(buffer))
-    return 0;
+  switch (flags & 0xf0) {
+  case rfb::M_ICONERROR:
+  case rfb::M_ICONWARNING:
+    kind = MESSAGE_WARNING;
+    break;
+  case rfb::M_ICONQUESTION:
+    kind = MESSAGE_QUESTION;
+    break;
+  default:
+    kind = MESSAGE_INFO;
+  }
 
-  // FLTK doesn't give us a flexible choice of the icon, so we ignore those
-  // bits for now.
-
-  fl_message_title(title);
+  message_title(title);
 
   switch (flags & 0xf) {
   case rfb::M_OKCANCEL:
-    return fl_choice("%s", nullptr, fl_ok, fl_cancel, buffer) == 1;
+    return message_dialog(kind, text, fl_cancel, fl_ok, nullptr) == 1;
   case rfb::M_YESNO:
-    return fl_choice("%s", nullptr, fl_yes, fl_no, buffer) == 1;
+    if (kind == MESSAGE_INFO)
+      kind = MESSAGE_QUESTION;
+    return message_dialog(kind, text, fl_no, fl_yes, nullptr) == 1;
   case rfb::M_OK:
   default:
-    if (((flags & 0xf0) == rfb::M_ICONERROR) ||
-        ((flags & 0xf0) == rfb::M_ICONWARNING))
-      fl_alert("%s", buffer);
-    else
-      fl_message("%s", buffer);
+    message_dialog(kind, text, nullptr, fl_ok, nullptr);
     return true;
   }
-
-  return false;
 }
