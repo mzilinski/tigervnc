@@ -374,11 +374,7 @@ void CConn::initDone()
   if (server.beforeVersion(3, 8) && autoSelect)
     fullColour.setParam(true);
 
-  {
-    // The session window draws in physical pixels on Windows
-    DpiScope dpiScope(DpiScope::Session);
-    desktop = new DesktopWindow(server.width(), server.height(), this);
-  }
+  desktop = new DesktopWindow(server.width(), server.height(), this);
   fullColourPF = desktop->getPreferredPF();
 
   // Force a switch to the format and encoding we'd like

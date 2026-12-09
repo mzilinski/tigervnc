@@ -181,6 +181,11 @@ static void theme_round_frame(bool up, int x, int y, int w, int h,
   if (r > h/2)
     r = h/2;
 
+  // The outline is drawn in one piece, as separate arcs and lines no
+  // longer line up when FLTK scales by a fractional factor
+  Fl::set_box_color(light_border(c));
+  fl_rounded_rect(x, y, w, h, r);
+
   // Top
   if (up)
     Fl::set_box_color(light_border(c));
@@ -188,26 +193,6 @@ static void theme_round_frame(bool up, int x, int y, int w, int h,
     Fl::set_box_color(dark_border(c));
 
   fl_xyline(x+r, y, x+w-r-1);
-
-  // Top corners
-  if (!up)
-    Fl::set_box_color(fl_color_average(light_border(c), dark_border(c), 0.5));
-
-  fl_arc(x, y, r*2, r*2, 90.0, 180.0);
-  fl_arc(x+w-(r*2), y, r*2, r*2, 0, 90.0);
-
-  // Left and right
-  Fl::set_box_color(light_border(c));
-
-  fl_yxline(x, y+r, y+h-r-1);
-  fl_yxline(x+w-1, y+r, y+h-r-1);
-
-  // Bottom corners
-  if (up)
-    Fl::set_box_color(fl_color_average(light_border(c), dark_border(c), 0.5));
-
-  fl_arc(x, y+h-(r*2), r*2, r*2, 180, 270.0);
-  fl_arc(x+w-(r*2), y+h-(r*2), r*2, r*2, 270, 360.0);
 
   // Bottom
   if (up)
@@ -237,26 +222,21 @@ static void theme_round_rect(int x, int y, int w, int h, int r,
   if (c2 == (Fl_Color)-1)
     c2 = c;
 
-  // Top
+  // Rounded corners in one piece each, so they line up at any scale.
+  // The top half gets the top colour, the bottom corners the bottom
+  // colour, and the gradient covers everything in between.
   Fl::set_box_color(c);
+  fl_rounded_rectf(x, y, w, h, r);
 
-  fl_pie(x, y, r*2, r*2, 90.0, 180.0);
-  fl_rectf(x+r, y, w-(r*2), r);
-  fl_pie(x+w-(r*2), y, r*2, r*2, 0, 90.0);
+  Fl::set_box_color(c2);
+  fl_rounded_rectf(x, y+h-(r*2), w, r*2, r);
 
   // Middle
   const int steps = h - r*2;
   for (int i = 0; i < steps; i++) {
     Fl::set_box_color(fl_color_average(c2, c, (double)i/steps));
-    fl_xyline(x, y+r+i, x+w-1);
+    fl_rectf(x, y+r+i, w, 1);
   }
-
-  // Bottom
-  Fl::set_box_color(c2);
-
-  fl_pie(x, y+h-(r*2), r*2, r*2, 180, 270.0);
-  fl_rectf(x+r, y+h-r, w-(r*2), r);
-  fl_pie(x+w-(r*2), y+h-(r*2), r*2, r*2, 270, 360.0);
 }
 
 static void theme_up_box(int x, int y, int w, int h, Fl_Color c)
@@ -473,13 +453,7 @@ static Fl_Color accent(bool active)
 static void filled_round_rect(int x, int y, int w, int h, int r, Fl_Color c)
 {
   fl_color(c);
-  fl_pie(x, y, r*2, r*2, 90.0, 180.0);
-  fl_pie(x+w-r*2, y, r*2, r*2, 0.0, 90.0);
-  fl_pie(x, y+h-r*2, r*2, r*2, 180.0, 270.0);
-  fl_pie(x+w-r*2, y+h-r*2, r*2, r*2, 270.0, 360.0);
-  fl_rectf(x+r, y, w-r*2, h);
-  fl_rectf(x, y+r, r, h-r*2);
-  fl_rectf(x+w-r, y+r, r, h-r*2);
+  fl_rounded_rectf(x, y, w, h, r);
 }
 
 void theme_filled_round_rect(int x, int y, int w, int h, int r, Fl_Color c)

@@ -105,6 +105,11 @@ DesktopWindow::DesktopWindow(int w, int h, CConn* cc_)
 {
   Fl_Group* group;
 
+  // The framebuffer size is in physical pixels, but FLTK works in its
+  // own (scaled) units
+  w = fbToUnits(w, dpi_system_scale());
+  h = fbToUnits(h, dpi_system_scale());
+
   // Dummy group to prevent FLTK from moving our widgets around
   group = new Fl_Group(0, 0, w, h);
   group->resizable(nullptr);
@@ -184,8 +189,7 @@ DesktopWindow::DesktopWindow(int w, int h, CConn* cc_)
     if (scaleToWindow) {
       // Keep the aspect ratio so the scaled desktop fills the window,
       // and leave room for the title bar
-      double s = std::min((double)sw / w,
-                          (double)(sh - lround(40 * dpi_system_scale())) / h);
+      double s = std::min((double)sw / w, (double)(sh - 40) / h);
       w = (int)lround(w * s);
       h = (int)lround(h * s);
     } else
@@ -394,7 +398,6 @@ void DesktopWindow::resizeFramebuffer(int new_w, int new_h)
   if ((new_w == viewport->fbWidth()) && (new_h == viewport->fbHeight()))
     return;
 
-  DpiScope dpiScope(DpiScope::Session);
 
   maximized = false;
 
@@ -435,11 +438,12 @@ void DesktopWindow::resizeFramebuffer(int new_w, int new_h)
   // keep things that way for the new size, otherwise just keep things
   // like they are.
   if (!fullscreen_active() && !maximized) {
-    if ((w() == viewport->fbWidth()) && (h() == viewport->fbHeight())) {
+    if ((w() == fbToUnits(viewport->fbWidth(), uiScale())) &&
+        (h() == fbToUnits(viewport->fbHeight(), uiScale()))) {
       int ww, wh;
 
-      ww = new_w;
-      wh = new_h;
+      ww = fbToUnits(new_w, uiScale());
+      wh = fbToUnits(new_h, uiScale());
 
 #ifdef HAVE_SCALING
       // Don't grow beyond the monitor when we can scale instead
@@ -448,8 +452,7 @@ void DesktopWindow::resizeFramebuffer(int new_w, int new_h)
 
         Fl::screen_work_area(sx, sy, sw, sh, x(), y());
         if ((ww > sw) || (wh > sh)) {
-          double s = std::min((double)sw / ww,
-                              (double)(sh - scaled(40)) / wh);
+          double s = std::min((double)sw / ww, (double)(sh - 40) / wh);
           ww = (int)lround(ww * s);
           wh = (int)lround(wh * s);
         }
@@ -501,22 +504,21 @@ void DesktopWindow::setCursorPos(const core::Point& pos)
     return;
   }
 #if defined(WIN32)
-  DpiScope dpiScope(DpiScope::Session);
   core::Point wpos = viewport->fbToWidget(pos);
-  SetCursorPos(wpos.x + x_root() + viewport->x(),
-               wpos.y + y_root() + viewport->y());
+  SetCursorPos(wpos.x + (int)lround(x_root() * uiScale()) + viewport->physX(),
+               wpos.y + (int)lround(y_root() * uiScale()) + viewport->physY());
 #elif defined(__APPLE__)
   CGPoint new_pos;
   core::Point wpos = viewport->fbToWidget(pos);
-  new_pos.x = wpos.x + x_root() + viewport->x();
-  new_pos.y = wpos.y + y_root() + viewport->y();
+  new_pos.x = wpos.x + x_root() * uiScale() + viewport->physX();
+  new_pos.y = wpos.y + y_root() * uiScale() + viewport->physY();
   CGWarpMouseCursorPosition(new_pos);
 #else // Assume this is Xlib
   Window rootwindow = DefaultRootWindow(fl_display);
   core::Point wpos = viewport->fbToWidget(pos);
   XWarpPointer(fl_display, rootwindow, rootwindow, 0, 0, 0, 0,
-               wpos.x + x_root() + viewport->x(),
-               wpos.y + y_root() + viewport->y());
+               wpos.x + (int)lround(x_root() * uiScale()) + viewport->physX(),
+               wpos.y + (int)lround(y_root() * uiScale()) + viewport->physY());
 #endif
 }
 
@@ -548,6 +550,26 @@ void DesktopWindow::draw()
   bool redraw;
 
   int X, Y, W, H;
+  double ps;
+  int pw, ph;
+  int cx0, cy0, cx1, cy1;
+
+  // Intersects a rectangle in physical pixels with the clip box
+  auto physClip = [&](int& ox, int& oy, int& ow, int& oh) {
+    int x1, y1;
+    x1 = std::min(ox + ow, cx1);
+    y1 = std::min(oy + oh, cy1);
+    ox = std::max(ox, cx0);
+    oy = std::max(oy, cy0);
+    ow = std::max(0, x1 - ox);
+    oh = std::max(0, y1 - oy);
+  };
+
+  // FLTK works in its own units, but the remote desktop and all our
+  // layers are drawn in physical pixels to stay sharp
+  ps = uiScale();
+  pw = (int)lround(w() * ps);
+  ph = (int)lround(h() * ps);
 
   // X11 needs an off screen buffer for compositing to avoid flicker,
   // and alpha blending doesn't work for windows on Win32
@@ -555,9 +577,9 @@ void DesktopWindow::draw()
 
   // Adjust offscreen surface dimensions
   if ((offscreen == nullptr) ||
-      (offscreen->width() != w()) || (offscreen->height() != h())) {
+      (offscreen->width() != pw) || (offscreen->height() != ph)) {
     delete offscreen;
-    offscreen = new Surface(w(), h());
+    offscreen = new Surface(pw, ph);
   }
 
 #endif
@@ -577,6 +599,12 @@ void DesktopWindow::draw()
     fl_clip_box(0, 0, W, H, X, Y, W, H);
   fl_push_no_clip();
   fl_push_clip(X, Y, W, H);
+
+  // The same clip box in physical pixels
+  cx0 = (int)floor(X * ps);
+  cy0 = (int)floor(Y * ps);
+  cx1 = std::min(pw, (int)ceil((X + W) * ps));
+  cy1 = std::min(ph, (int)ceil((Y + H) * ps));
 
   // Redraw background only on full redraws
   if (redraw) {
@@ -600,12 +628,12 @@ void DesktopWindow::draw()
   if (statsGraph) {
     int ox, oy, ow, oh;
 
-    ox = X = w() - statsGraph->width() - 30;
-    oy = Y = h() - statsGraph->height() - 30;
+    ox = X = pw - statsGraph->width() - scaled(30);
+    oy = Y = ph - statsGraph->height() - scaled(30);
     ow = statsGraph->width();
     oh = statsGraph->height();
 
-    fl_clip_box(ox, oy, ow, oh, ox, oy, ow, oh);
+    physClip(ox, oy, ow, oh);
 
     if ((ow != 0) && (oh != 0)) {
       if (offscreen)
@@ -626,8 +654,6 @@ void DesktopWindow::draw()
     // Make sure it's properly seen by adjusting it relative to the
     // primary screen rather than the entire window
     if (fullscreen_active()) {
-      DpiScope dpiScope(DpiScope::Session);
-
       assert(Fl::screen_count() >= 1);
 
       core::Rect windowRect, screenRect;
@@ -651,14 +677,16 @@ void DesktopWindow::draw()
       if (!foundEnclosedScreen)
         Fl::screen_xywh(sx, sy, sw, sh, 0);
 
-      // Adjust the coordinates so they are relative to the viewport.
-      sx -= x();
-      sy -= y();
+      // Adjust the coordinates so they are relative to the viewport,
+      // in physical pixels
+      sx = (int)lround((sx - x()) * ps);
+      sy = (int)lround((sy - y()) * ps);
+      sw = (int)lround(sw * ps);
 
     } else {
       sx = 0;
       sy = 0;
-      sw = w();
+      sw = pw;
     }
 
     ox = X = sx + (sw - overlay.surface->width()) / 2;
@@ -666,7 +694,7 @@ void DesktopWindow::draw()
     ow = overlay.surface->width();
     oh = overlay.surface->height();
 
-    fl_clip_box(ox, oy, ow, oh, ox, oy, ow, oh);
+    physClip(ox, oy, ow, oh);
 
     if ((ow != 0) && (oh != 0)) {
       if (offscreen)
@@ -684,7 +712,11 @@ void DesktopWindow::draw()
     int ox, oy, ow, oh;
 
     toolbarRect(tx, ty, tw, th);
-    fl_clip_box(tx, ty, tw, th, ox, oy, ow, oh);
+    ox = tx;
+    oy = ty;
+    ow = tw;
+    oh = th;
+    physClip(ox, oy, ow, oh);
 
     if ((ow != 0) && (oh != 0)) {
       if (offscreen)
@@ -698,8 +730,8 @@ void DesktopWindow::draw()
 
   // Flush offscreen surface to screen
   if (offscreen) {
-    fl_clip_box(0, 0, w(), h(), X, Y, W, H);
-    offscreen->draw(X, Y, X, Y, W, H);
+    if ((cx1 > cx0) && (cy1 > cy0))
+      offscreen->draw(cx0, cy0, cx0, cy0, cx1 - cx0, cy1 - cy0);
   }
 
   fl_pop_clip();
@@ -743,7 +775,6 @@ void DesktopWindow::resize(int x, int y, int w, int h)
 {
   bool resizing;
 
-  DpiScope dpiScope(DpiScope::Session);
 
 #if ! (defined(WIN32) || defined(__APPLE__))
   // X11 window managers will treat a resize to cover the entire
@@ -766,9 +797,11 @@ void DesktopWindow::resize(int x, int y, int w, int h)
       XTranslateCoordinates(fl_display, fl_xid(this), actual.root,
                             0, 0, &wx, &wy, &cr);
 
-      // Actual resize request?
-      if ((wx != x) || (wy != y) ||
-          (actual.width != w) || (actual.height != h))
+      // Actual resize request? (the X server uses physical pixels)
+      double ps = uiScale();
+      if ((lround(wx / ps) != x) || (lround(wy / ps) != y) ||
+          (lround(actual.width / ps) != w) ||
+          (lround(actual.height / ps) != h))
         resize_req = true;
       else
         resize_req = false;
@@ -1156,10 +1189,6 @@ int DesktopWindow::fltkHandle(int event)
 {
   switch (event) {
   case FL_SCREEN_CONFIGURATION_CHANGED:
-    // FLTK has re-read the screen layout, possibly on behalf of the
-    // session window and hence in its coordinates
-    dpi_refresh_screens();
-
     // Screens removed or added. Recreate fullscreen window if
     // necessary. On Windows, adding a second screen only works
     // reliable if we are using a timer. Otherwise, the window will
@@ -1179,7 +1208,6 @@ void DesktopWindow::fullscreen_on()
   bool selectedMonitors = fullScreenMode == "selected";
   int top, bottom, left, right;
 
-  DpiScope dpiScope(DpiScope::Session);
 
   if (not selectedMonitors and not allMonitors) {
     top = bottom = left = right = Fl::screen_num(x(), y(), w(), h());
@@ -1252,7 +1280,6 @@ void DesktopWindow::fullscreen_on()
 
 void DesktopWindow::fullscreen_off()
 {
-  DpiScope dpiScope(DpiScope::Session);
 
   Fl_Window::fullscreen_off();
 }
@@ -1262,6 +1289,13 @@ double DesktopWindow::uiScale()
   if (shown())
     return dpi_window_scale(this);
   return dpi_system_scale();
+}
+
+int DesktopWindow::fbToUnits(int v, double scale)
+{
+  // Round up so that the whole framebuffer fits, but ignore tiny
+  // floating point errors
+  return (int)ceil(v / scale - 0.001);
 }
 
 int DesktopWindow::scaled(int v)
@@ -1501,7 +1535,6 @@ void DesktopWindow::remoteResize()
   rfb::ScreenSet layout;
   rfb::ScreenSet::const_iterator iter;
 
-  DpiScope dpiScope(DpiScope::Session);
 
   if (viewOnly)
     return;
@@ -1527,8 +1560,13 @@ void DesktopWindow::remoteResize()
     return;
   }
 
-  width = w();
-  height = h();
+  // The server wants physical pixels
+  double ps = uiScale();
+  int pw = (int)lround(w() * ps);
+  int ph = (int)lround(h() * ps);
+
+  width = pw;
+  height = ph;
 
   if (!sentDesktopSize && (strcmp(desktopSize, "") != 0)) {
     // An explicit size has been requested
@@ -1539,7 +1577,7 @@ void DesktopWindow::remoteResize()
     sentDesktopSize = true;
   }
 
-  if (!fullscreen_active() || (width > w()) || (height > h())) {
+  if (!fullscreen_active() || (width > pw) || (height > ph)) {
     // In windowed mode (or the framebuffer is so large that we need
     // to scroll) we just report a single virtual screen that covers
     // the entire framebuffer.
@@ -1577,7 +1615,8 @@ void DesktopWindow::remoteResize()
 
     // In full screen we report all screens that are fully covered.
 
-    viewport_rect.setXYWH(x() + (w() - width)/2, y() + (h() - height)/2,
+    viewport_rect.setXYWH((int)lround(x() * ps) + (pw - width)/2,
+                          (int)lround(y() * ps) + (ph - height)/2,
                           width, height);
 
     // If we can find a matching screen in the existing set, we use
@@ -1588,6 +1627,12 @@ void DesktopWindow::remoteResize()
     //
     for (int idx = 0;idx < Fl::screen_count();idx++) {
       Fl::screen_xywh(sx, sy, sw, sh, idx);
+
+      // FLTK units to physical pixels
+      sx = (int)lround(sx * ps);
+      sy = (int)lround(sy * ps);
+      sw = (int)lround(sw * ps);
+      sh = (int)lround(sh * ps);
 
       // Check that the screen is fully inside the framebuffer
       screen_rect.setXYWH(sx, sy, sw, sh);
@@ -1668,24 +1713,30 @@ void DesktopWindow::repositionWidgets()
   int new_x, new_y;
   int new_w, new_h;
 
-  // Viewport size
+  // Viewport size (the framebuffer is in physical pixels)
 
-  new_w = viewport->fbWidth();
-  new_h = viewport->fbHeight();
+  double ps = uiScale();
+
+  new_w = fbToUnits(viewport->fbWidth(), ps);
+  new_h = fbToUnits(viewport->fbHeight(), ps);
 
 #ifdef HAVE_SCALING
-  if (scaleToWindow && (new_w > 0) && (new_h > 0)) {
+  if (scaleToWindow &&
+      (viewport->fbWidth() > 0) && (viewport->fbHeight() > 0)) {
     double s;
 
     // Fit the whole remote desktop inside the window, keeping the
     // aspect ratio (letterboxing the rest)
-    s = std::min((double)w() / new_w, (double)h() / new_h);
+    s = std::min(w() * ps / viewport->fbWidth(),
+                 h() * ps / viewport->fbHeight());
     // Snap to 1:1 if we're close enough, as scaling would only blur
     // things (the slightly larger window just gets a border)
     if ((s > 1.0) && (s < 1.002))
       s = 1.0;
-    new_w = std::max(1, (int)lround(new_w * s));
-    new_h = std::max(1, (int)lround(new_h * s));
+    if (s != 1.0) {
+      new_w = std::max(1, (int)lround(viewport->fbWidth() * s / ps));
+      new_h = std::max(1, (int)lround(viewport->fbHeight() * s / ps));
+    }
   }
 #endif
 
@@ -1723,7 +1774,7 @@ void DesktopWindow::repositionWidgets()
     damage(FL_DAMAGE_SCROLL);
   }
 
-  int sbsize = scaled(Fl::scrollbar_size());
+  int sbsize = Fl::scrollbar_size();
 
   // Scrollbars visbility
 
@@ -2247,7 +2298,8 @@ void DesktopWindow::toolbarRect(int &tx, int &ty, int &tw, int &th)
 
   tw = toolbarSurface->width();
   th = toolbarSurface->height();
-  tx = (w() - (vscroll->visible() ? vscroll->w() : 0) - tw) / 2;
+  tx = (int)lround((w() - (vscroll->visible() ? vscroll->w() : 0)) *
+                   uiScale() - tw) / 2;
   ty = scaled(TB_TOP);
 }
 
@@ -2332,13 +2384,11 @@ void DesktopWindow::toolbarAction(int id)
     break;
   case TB_OPTIONS:
     {
-      DpiScope dpiScope(DpiScope::Dialog);
       OptionsDialog::showDialog();
     }
     break;
   case TB_INFO:
     {
-      DpiScope dpiScope(DpiScope::Dialog);
       show_info_dialog(_("VNC connection info"), cc->server.name(),
                      _("Connection details"), cc->connectionInfoRows(),
                      nullptr, true);
@@ -2358,8 +2408,8 @@ void DesktopWindow::toolbarAction(int id)
       for (const ToolbarItem& item : toolbarItems) {
         if (item.id != TB_MORE)
           continue;
-        ox = tx + item.x - Fl::event_x();
-        oy = ty + th + scaled(6) - Fl::event_y();
+        ox = tx + item.x - (int)lround(Fl::event_x() * uiScale());
+        oy = ty + th + scaled(6) - (int)lround(Fl::event_y() * uiScale());
         found = true;
         break;
       }
@@ -2404,8 +2454,9 @@ int DesktopWindow::handleToolbarEvent(int event)
     return -1;
   }
 
-  ex = Fl::event_x();
-  ey = Fl::event_y();
+  // The toolbar is laid out in physical pixels
+  ex = (int)lround(Fl::event_x() * uiScale());
+  ey = (int)lround(Fl::event_y() * uiScale());
 
   // Touching the top edge reveals the toolbar
   if ((event == FL_MOVE) && (ey <= scaled(2)) && !toolbarVisible)

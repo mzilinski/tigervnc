@@ -125,7 +125,10 @@ Viewport::Viewport(int w, int h, CConn* cc_)
   //        layouts we don't support
   Fl::disable_im();
 
-  frameBuffer = new PlatformPixelBuffer(w, h);
+  // The widget is sized in FLTK units, the framebuffer always matches
+  // the server in physical pixels
+  frameBuffer = new PlatformPixelBuffer(cc->server.width(),
+                                        cc->server.height());
   assert(frameBuffer);
   cc->setFramebuffer(frameBuffer);
 
@@ -195,7 +198,14 @@ void Viewport::updateWindow()
     r.setXYWH(tl.x - 2, tl.y - 2, br.x - tl.x + 4, br.y - tl.y + 4);
   }
 
-  damage(FL_DAMAGE_USER1, r.tl.x + x(), r.tl.y + y(), r.width(), r.height());
+  // Physical window pixels to FLTK units, rounding outwards
+  double ps = pixelScale();
+  int x0 = (int)floor((r.tl.x + physX()) / ps);
+  int y0 = (int)floor((r.tl.y + physY()) / ps);
+  int x1 = (int)ceil((r.br.x + physX()) / ps);
+  int y1 = (int)ceil((r.br.y + physY()) / ps);
+
+  damage(FL_DAMAGE_USER1, x0, y0, x1 - x0, y1 - y0);
 }
 
 int Viewport::fbWidth() const
@@ -237,6 +247,23 @@ core::Point Viewport::widgetToFb(const core::Point& p) const
   return {(int)floor(p.x / scaleFactor), (int)floor(p.y / scaleFactor)};
 }
 
+double Viewport::pixelScale() const
+{
+  if (window() == nullptr)
+    return dpi_system_scale();
+  return dpi_window_scale(window());
+}
+
+int Viewport::physX() const
+{
+  return (int)lround(x() * pixelScale());
+}
+
+int Viewport::physY() const
+{
+  return (int)lround(y() * pixelScale());
+}
+
 void Viewport::updateScale()
 {
   double s;
@@ -244,8 +271,18 @@ void Viewport::updateScale()
   s = 1.0;
 #ifdef HAVE_SCALING
   // Scaled rendering is implemented on all platforms
-  if (frameBuffer->width() > 0)
-    s = (double)w() / frameBuffer->width();
+  if (frameBuffer->width() > 0) {
+    double pw;
+
+    pw = w() * pixelScale();
+    s = pw / frameBuffer->width();
+
+    // The widget size is in FLTK units, so it can only approximate
+    // the framebuffer size. Anything within a physical pixel is 1:1,
+    // as scaling would only blur things.
+    if (fabs(pw - frameBuffer->width()) < pixelScale() + 0.5)
+      s = 1.0;
+  }
 #endif
 
   if (s == scaleFactor)
@@ -459,31 +496,97 @@ void Viewport::pushLEDState()
 }
 
 
+// Converts the current clip box of the widget to physical window
+// pixels. Returns false if there is nothing to draw.
+bool Viewport::physClip(int& X, int& Y, int& W, int& H)
+{
+  double ps;
+  int x0, y0, x1, y1;
+
+  fl_clip_box(x(), y(), w(), h(), X, Y, W, H);
+  if ((W == 0) || (H == 0))
+    return false;
+
+  ps = pixelScale();
+  x0 = std::max(physX(), (int)floor(X * ps));
+  y0 = std::max(physY(), (int)floor(Y * ps));
+  x1 = (int)ceil((X + W) * ps);
+  y1 = (int)ceil((Y + H) * ps);
+
+  // Never beyond the framebuffer when drawing 1:1, as the widget can
+  // be slightly larger due to rounding
+  if (scaleFactor == 1.0) {
+    x1 = std::min(x1, physX() + frameBuffer->width());
+    y1 = std::min(y1, physY() + frameBuffer->height());
+  }
+
+  X = x0;
+  Y = y0;
+  W = x1 - x0;
+  H = y1 - y0;
+
+  return (W > 0) && (H > 0);
+}
+
+// Pointer position of the current event, in physical pixels relative
+// to the widget
+core::Point Viewport::eventPos() const
+{
+#if !defined(WIN32) && !defined(__APPLE__)
+  // FLTK only gives us FLTK units, so get the exact position from the
+  // X event if we can
+  if (fl_xevent && window()->shown() &&
+      (fl_xevent->xany.window == fl_xid(window()))) {
+    switch (fl_xevent->type) {
+    case ButtonPress:
+    case ButtonRelease:
+      return {fl_xevent->xbutton.x - physX(),
+              fl_xevent->xbutton.y - physY()};
+    case MotionNotify:
+      return {fl_xevent->xmotion.x - physX(),
+              fl_xevent->xmotion.y - physY()};
+    case EnterNotify:
+    case LeaveNotify:
+      return {fl_xevent->xcrossing.x - physX(),
+              fl_xevent->xcrossing.y - physY()};
+    }
+  }
+#endif
+
+  return {(int)lround(Fl::event_x() * pixelScale()) - physX(),
+          (int)lround(Fl::event_y() * pixelScale()) - physY()};
+}
+
 void Viewport::scaledRects(int X, int Y, int W, int H,
                            int& sx, int& sy, int& sw, int& sh,
                            int& dx, int& dy, int& dw, int& dh)
 {
   int fbw, fbh;
   int sx1, sy1;
+  int px, py;
+
+  // Everything here is in physical window pixels
+  px = physX();
+  py = physY();
 
   fbw = frameBuffer->width();
   fbh = frameBuffer->height();
 
   // Source area covering the damaged region, padded so the filter
   // has some context at the edges
-  sx = std::max(0, (int)floor((X - x()) / scaleFactor) - 2);
-  sy = std::max(0, (int)floor((Y - y()) / scaleFactor) - 2);
-  sx1 = std::min(fbw, (int)ceil((X - x() + W) / scaleFactor) + 2);
-  sy1 = std::min(fbh, (int)ceil((Y - y() + H) / scaleFactor) + 2);
+  sx = std::max(0, (int)floor((X - px) / scaleFactor) - 2);
+  sy = std::max(0, (int)floor((Y - py) / scaleFactor) - 2);
+  sx1 = std::min(fbw, (int)ceil((X - px + W) / scaleFactor) + 2);
+  sy1 = std::min(fbh, (int)ceil((Y - py + H) / scaleFactor) + 2);
   sw = sx1 - sx;
   sh = sy1 - sy;
 
   // Where that area ends up, using the same mapping for every update
   // so partial redraws line up exactly with full ones
-  dx = x() + (int)lround(sx * scaleFactor);
-  dy = y() + (int)lround(sy * scaleFactor);
-  dw = x() + (int)lround(sx1 * scaleFactor) - dx;
-  dh = y() + (int)lround(sy1 * scaleFactor) - dy;
+  dx = px + (int)lround(sx * scaleFactor);
+  dy = py + (int)lround(sy * scaleFactor);
+  dw = px + (int)lround(sx1 * scaleFactor) - dx;
+  dh = py + (int)lround(sy1 * scaleFactor) - dy;
 }
 
 
@@ -492,8 +595,7 @@ void Viewport::draw(Surface* dst)
   int X, Y, W, H;
 
   // Check what actually needs updating
-  fl_clip_box(x(), y(), w(), h(), X, Y, W, H);
-  if ((W == 0) || (H == 0))
+  if (!physClip(X, Y, W, H))
     return;
 
 #ifndef __APPLE__
@@ -507,7 +609,7 @@ void Viewport::draw(Surface* dst)
   }
 #endif
 
-  frameBuffer->draw(dst, X - x(), Y - y(), X, Y, W, H);
+  frameBuffer->draw(dst, X - physX(), Y - physY(), X, Y, W, H);
 }
 
 
@@ -516,8 +618,7 @@ void Viewport::draw()
   int X, Y, W, H;
 
   // Check what actually needs updating
-  fl_clip_box(x(), y(), w(), h(), X, Y, W, H);
-  if ((W == 0) || (H == 0))
+  if (!physClip(X, Y, W, H))
     return;
 
 #ifdef __APPLE__
@@ -530,7 +631,7 @@ void Viewport::draw()
   }
 #endif
 
-  frameBuffer->draw(X - x(), Y - y(), X, Y, W, H);
+  frameBuffer->draw(X - physX(), Y - physY(), X, Y, W, H);
 }
 
 
@@ -586,7 +687,7 @@ int Viewport::handle(int event)
   case FL_LEAVE:
     window()->cursor(FL_CURSOR_DEFAULT);
     // We want a last move event to help trigger edge stuff
-    handlePointerEvent(widgetToFb({Fl::event_x() - x(), Fl::event_y() - y()}), 0);
+    handlePointerEvent(widgetToFb(eventPos()), 0);
     return 1;
 
   case FL_PUSH:
@@ -629,11 +730,11 @@ int Viewport::handle(int event)
 
       // A quick press of the wheel "button", followed by a immediate
       // release below
-      handlePointerEvent(widgetToFb({Fl::event_x() - x(), Fl::event_y() - y()}),
+      handlePointerEvent(widgetToFb(eventPos()),
                          buttonMask | wheelMask);
     } 
 
-    handlePointerEvent(widgetToFb({Fl::event_x() - x(), Fl::event_y() - y()}), buttonMask);
+    handlePointerEvent(widgetToFb(eventPos()), buttonMask);
     return 1;
 
   case FL_FOCUS:
@@ -1092,9 +1193,6 @@ void Viewport::popupContextMenu(bool extrasOnly, int offsetX, int offsetY)
   Fl::handle(FL_UNFOCUS, window());
 
   {
-    // The menu is scaled by the system, unlike the session window,
-    // so it is positioned and shown in its coordinate system
-    DpiScope dpiScope(DpiScope::Dialog);
     Fl_Theme_Menu menu;
     int mx, my;
 
@@ -1102,7 +1200,7 @@ void Viewport::popupContextMenu(bool extrasOnly, int offsetX, int offsetY)
 
     Fl::get_mouse(mx, my);
 
-    // The session window may use a different scale than the menu
+    // The offset is in physical pixels, the menu uses FLTK units
     mx += (int)lround(offsetX / dpi_window_scale(window()));
     my += (int)lround(offsetY / dpi_window_scale(window()));
 
@@ -1149,19 +1247,18 @@ void Viewport::popupContextMenu(bool extrasOnly, int offsetX, int offsetY)
     if (window()->fullscreen_active())
       break;
     {
-      DpiScope dpiScope(DpiScope::Session);
       int sx, sy, sw, sh;
       int ww, wh;
 
-      ww = fbWidth();
-      wh = fbHeight();
+      // The framebuffer is in physical pixels, the window in FLTK units
+      ww = (int)ceil(fbWidth() / pixelScale() - 0.001);
+      wh = (int)ceil(fbHeight() / pixelScale() - 0.001);
 
       // Don't make the window larger than the monitor, scaling (if
       // enabled) will take care of the rest
       Fl::screen_work_area(sx, sy, sw, sh, window()->x(), window()->y());
       if (scaleToWindow && ((ww > sw) || (wh > sh))) {
-        double s = std::min((double)sw / ww,
-                            (double)(sh - ((DesktopWindow*)window())->scaled(40)) / wh);
+        double s = std::min((double)sw / ww, (double)(sh - 40) / wh);
         ww = (int)lround(ww * s);
         wh = (int)lround(wh * s);
       }
@@ -1201,13 +1298,11 @@ void Viewport::popupContextMenu(bool extrasOnly, int offsetX, int offsetY)
     break;
   case ID_OPTIONS:
     {
-      DpiScope dpiScope(DpiScope::Dialog);
       OptionsDialog::showDialog();
     }
     break;
   case ID_INFO:
     {
-      DpiScope dpiScope(DpiScope::Dialog);
       (void)buffer;
       show_info_dialog(_("VNC connection info"), cc->server.name(),
                        _("Connection details"), cc->connectionInfoRows(),
@@ -1216,7 +1311,6 @@ void Viewport::popupContextMenu(bool extrasOnly, int offsetX, int offsetY)
     break;
   case ID_ABOUT:
     {
-      DpiScope dpiScope(DpiScope::Dialog);
       about_vncviewer();
     }
     break;

@@ -69,9 +69,17 @@ public:
   // Current scale factor between framebuffer and widget
   double scale() const { return scaleFactor; }
 
-  // Convert between framebuffer and widget local coordinates
+  // Convert between framebuffer and widget local coordinates (the
+  // latter in physical pixels, not FLTK units)
   core::Point fbToWidget(const core::Point& p) const;
   core::Point widgetToFb(const core::Point& p) const;
+
+  // Physical pixels per FLTK unit
+  double pixelScale() const;
+
+  // Widget origin in physical window pixels
+  int physX() const;
+  int physY() const;
 
   // Clipboard events
   void handleClipboardRequest();
@@ -121,6 +129,8 @@ private:
   void pushLEDState();
 
   void updateScale();
+  bool physClip(int& X, int& Y, int& W, int& H);
+  core::Point eventPos() const;
   void scaledRects(int X, int Y, int W, int H,
                    int& sx, int& sy, int& sw, int& sh,
                    int& dx, int& dy, int& dw, int& dh);

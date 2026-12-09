@@ -85,9 +85,14 @@ public:
   void fullscreen_on();
   void fullscreen_off();
 
-  // Scale factor for things we draw ourselves in this window
+  // Physical pixels per FLTK unit. Everything we draw ourselves in
+  // this window (remote desktop, toolbar, overlays) uses physical
+  // pixels, scaled() converts design sizes to those.
   double uiScale();
   int scaled(int v);
+
+  // Framebuffer size (physical pixels) in FLTK units
+  static int fbToUnits(int v, double scale);
 
   // Grab keyboard events from desktop environment
   void grabKeyboard();
