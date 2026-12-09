@@ -26,6 +26,7 @@
 #endif
 
 #include <assert.h>
+#include <math.h>
 #include <string.h>
 
 #include <algorithm>
@@ -653,35 +654,61 @@ void theme_clear_button_focus(Fl_Group* group)
 
 static void draw_padlock(int x, int y, int w, int h, Fl_Color c)
 {
-  int s, bx, by, bw, bh, sw;
+  float scale;
+  int s, sw;
+  int ox, oy, ow, iw;
+  int bx, by, bw, bh;
+  int kd, kw;
+
+  // Draw in physical pixels, with every part centred the same way,
+  // so the left and right side are rounded identically at fractional
+  // scale factors. Only filled shapes, as thick lines and arcs are
+  // rounded differently.
+  scale = fl_override_scale();
+  x = (int)lround(x * scale);
+  y = (int)lround(y * scale);
+  w = (int)lround(w * scale);
+  h = (int)lround(h * scale);
 
   s = std::min(w, h);
   x += (w - s) / 2;
   y += (h - s) / 2;
 
-  // Shackle
-  sw = std::max(2, s / 10);
-  fl_color(c);
-  fl_line_style(FL_SOLID | FL_CAP_ROUND, sw);
-  fl_arc(x + (int)(s*0.28), y + (int)(s*0.10), (int)(s*0.44), (int)(s*0.44),
-         0.0, 180.0);
-  fl_line(x + (int)(s*0.28), y + (int)(s*0.32),
-          x + (int)(s*0.28), y + (int)(s*0.46));
-  fl_line(x + (int)(s*0.72), y + (int)(s*0.32),
-          x + (int)(s*0.72), y + (int)(s*0.46));
-  fl_line_style(0);
+  // Widths with the same parity as the icon centre exactly
+  auto centred = [s](int v) { return ((s - v) % 2) ? v + 1 : v; };
 
   // Body
-  bx = x + (int)(s*0.16);
-  by = y + (int)(s*0.44);
-  bw = (int)(s*0.68);
-  bh = (int)(s*0.48);
-  filled_round_rect(bx, by, bw, bh, std::max(2, s/12), c);
+  bw = centred((int)(s * 0.68));
+  bh = (int)(s * 0.48);
+  bx = x + (s - bw) / 2;
+  by = y + (int)(s * 0.44);
+
+  // Shackle: a half ring on two legs that reach into the body
+  sw = std::max(2, s / 9);
+  ow = centred((int)(s * 0.44) + sw);
+  iw = ow - sw * 2;
+  ox = x + (s - ow) / 2;
+  oy = y + (int)(s * 0.10) - sw / 2;
+
+  fl_color(c);
+  fl_pie(ox, oy, ow, ow, 0.0, 180.0);
+  fl_rectf(ox, oy + ow / 2, sw, by - (oy + ow / 2) + 1);
+  fl_rectf(ox + ow - sw, oy + ow / 2, sw, by - (oy + ow / 2) + 1);
+
+  fl_color(FL_BACKGROUND_COLOR);
+  fl_pie(ox + sw, oy + sw, iw, iw, 0.0, 180.0);
+
+  fl_color(c);
+  fl_rounded_rectf(bx, by, bw, bh, std::max(2, s / 12));
 
   // Key hole
+  kd = centred(std::max(4, s / 7));
+  kw = centred(std::max(2, s / 14));
   fl_color(FL_BACKGROUND_COLOR);
-  fl_pie(bx + bw/2 - s/14, by + bh/3 - s/14, s/7, s/7, 0.0, 360.0);
-  fl_rectf(bx + bw/2 - s/40 - 1, by + bh/3, s/20 + 2, bh/3);
+  fl_pie(bx + (bw - kd) / 2, by + bh / 3 - kd / 2, kd, kd, 0.0, 360.0);
+  fl_rectf(bx + (bw - kw) / 2, by + bh / 3, kw, bh / 3);
+
+  fl_restore_scale(scale);
 }
 
 static void symbol_label_draw(const Fl_Label* o, int X, int Y, int W,
