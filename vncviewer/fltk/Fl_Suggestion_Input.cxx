@@ -25,6 +25,11 @@
 #include <sstream>
 #include <algorithm>
 
+#ifdef WIN32
+// FLTK 1.4 no longer pulls this in
+#include <windows.h>
+#endif
+
 #include <FL/fl_draw.H>
 #include <FL/Fl.H>
 #include <FL/Fl_Widget.H>
